@@ -52,6 +52,7 @@ header button{color:#fff;font-size:20px;padding:2px 8px}
 .sh{width:100%;max-height:70dvh;overflow-y:auto;background:var(--pn);border-radius:16px 16px 0 0;padding:8px 8px calc(8px + env(safe-area-inset-bottom));display:flex;flex-direction:column}
 .sh button{padding:14px;text-align:start;font-size:17px}
 .sh .emo{display:flex;justify-content:space-around}.sh .emo button{font-size:28px;padding:6px}
+.av.lg{width:96px;height:96px;font-size:32px}.avb{display:flex;flex-direction:column;align-items:center;gap:6px;align-self:center}.msg{touch-action:pan-y}
 .toast{position:fixed;top:12px;inset-inline:12px;background:#333;color:#fff;padding:10px 14px;border-radius:10px;z-index:9}
 </style>
 </head>
@@ -64,13 +65,13 @@ const sb=supabase.createClient(SB_URL,SB_KEY),$=s=>document.querySelector(s),roo
 const h=(t,p={},...c)=>{const e=document.createElement(t);for(const k in p){if(k.startsWith('on'))e[k]=p[k];else if(k==='class')e.className=p[k];else e.setAttribute(k,p[k])}e.append(...c.flat().filter(x=>x!=null&&x!==false));return e};
 const go=e=>root.replaceChildren(e),push=()=>history.pushState({},''),ib=(t,f)=>h('button',{onclick:f},t);
 const toast=m=>{const t=h('div',{class:'toast'},m);document.body.append(t);setTimeout(()=>t.remove(),3500)};
-let me,prof={},chats=[],cur=null,cm=[],msgs=new Map(),rx={},reply=null,urls={},ch,RB,COMP,BAR,TM;
+let me,prof={},chats=[],cur=null,cm=[],msgs=new Map(),rx={},reply=null,urls={},ch,RB,COMP,BAR,TM,TXT,editing=null,swiped=0;
 const nm=id=>(prof[id]||{}).name||'؟';
 const norm=s=>s.normalize('NFKC').trim().toLowerCase().replace(/[\u064A\u0649]/g,'ی').replace(/\u0643/g,'ک').replace(/[\u06D5\u0629]/g,'ه').replace(/[\u064B-\u065F\u0640]/g,'').replace(/\s+/g,' ');
 const mk=async k=>{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(k));return [...new Uint8Array(b)].slice(0,20).map(x=>x.toString(16).padStart(2,'0')).join('')+'@members.example.com'};
-const av=(n,s='')=>h('div',{class:'av '+s,style:`background:hsl(${[...n].reduce((a,c)=>a+c.charCodeAt(0),0)%360} 45% 38%)`},[...n][0]||'?');
+const av=(n,s='',path)=>{const d=h('div',{class:'av '+s,style:`background:hsl(${[...n].reduce((a,c)=>a+c.charCodeAt(0),0)%360} 45% 38%)`},[...n][0]||'?');if(path)sign(path).then(u=>{if(u){d.style.background=`url(${u}) center/cover`;d.textContent=''}});return d};
 const tm=d=>new Date(d).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
-const sign=p=>urls[p]||(urls[p]=sb.storage.from(BK).createSignedUrl(p,3600).then(r=>r.data&&r.data.signedUrl));
+const sign=p=>urls[p]||(urls[p]=sb.storage.from(BK).createSignedUrl(p,86400).then(r=>r.data&&r.data.signedUrl));
 const snip=m=>m.kind==='voice'?'🎤':m.kind==='image'?'📷':(m.body||'').slice(0,40);
 const ct=c=>c.kind==='dm'?nm(c.peer):(c.title||'گرووپ');
 const others=()=>Object.values(prof).filter(p=>p.id!==me&&!p.banned).sort((a,b)=>a.name.localeCompare(b.name));
@@ -78,7 +79,7 @@ const canAdmin=()=>prof[me].is_admin||cm.some(x=>x.user_id===me&&x.role==='admin
 const sheet=(t,items)=>{const o=h('div',{class:'ov',onclick:e=>e.target===o&&o.remove()},h('div',{class:'sh'},t&&h('div',{class:'mu pad'},t),items.map(i=>Array.isArray(i)?h('button',{onclick:()=>{o.remove();i[1]()}},i[0]):i)));document.body.append(o)};
 const out=async()=>{await sb.auth.signOut();location.reload()};
 
-async function loadProfiles(){const {data}=await sb.from('profiles').select('id,username,name,is_admin,banned');prof={};(data||[]).forEach(p=>prof[p.id]=p)}
+async function loadProfiles(){const {data}=await sb.from('profiles').select('id,username,name,avatar_path,is_admin,banned');prof={};(data||[]).forEach(p=>prof[p.id]=p)}
 async function loadChats(){const {data,error}=await sb.rpc('my_chats');if(error)return toast(error.message);chats=data||[];if(chats.some(c=>c.peer&&!prof[c.peer]))await loadProfiles()}
 async function loadCM(){if(!cur)return;const {data}=await sb.from('chat_members').select('user_id,role,last_read_at').eq('chat_id',cur.id);cm=data||[];if(cm.some(x=>!prof[x.user_id]))await loadProfiles();seen()}
 
@@ -127,6 +128,7 @@ function listen(){
   on('INSERT','messages',async p=>{const m=p.new;if(!prof[m.user_id])await loadProfiles();if(cur&&cur.id===m.chat_id){addMsg(m);if(m.user_id!==me)sb.rpc('mark_read',{cid:cur.id})}else later()});
   on('DELETE','messages',p=>{const e=document.getElementById('m'+p.old.id);e&&e.remove();msgs.delete(p.old.id);later()});
   on('*','chat_members',p=>{if(p.eventType==='UPDATE'){if(cur&&p.new.chat_id===cur.id){const x=cm.find(c=>c.user_id===p.new.user_id);if(x){x.last_read_at=p.new.last_read_at;seen()}}}else{later();if(cur&&cur.kind==='group')loadCM()}});
+  on('UPDATE','messages',p=>{const m=p.new;if(cur&&cur.id===m.chat_id&&msgs.has(m.id)){msgs.set(m.id,m);upd(m)}});
   on('INSERT','reactions',p=>rset(p.new,1));
   on('DELETE','reactions',p=>rset(p.old,0));
   ch.subscribe();
@@ -139,12 +141,12 @@ async function home(){
   go(h('div',{class:'pg'},h('header',{},h('b',{},'چاتی ئێمە'),h('span',{class:'sp'}),
     ib('＋',()=>sheet('',[['گرووپی نوێ',newGroup],['نامەی تایبەت',newDM]])),ib('⚙',profile),prof[me].is_admin&&ib('👑',()=>admin())),
     h('div',{id:'cl',class:'bdy'})));
-  renderList();await loadChats();renderList();
+  renderList();await loadProfiles();await loadChats();renderList();
 }
 const prev=c=>c.last_kind==='voice'?'🎤 دەنگ':c.last_kind==='image'?'📷 وێنە':c.last_body||'';
 function renderList(){
   const l=$('#cl');if(!l)return;
-  l.replaceChildren(...(chats.length?chats.map(c=>h('div',{class:'row',onclick:()=>openChat(c)},av(ct(c)),h('div',{class:'gr'},h('b',{},ct(c)),h('div',{class:'mu cut'},prev(c))),h('div',{class:'ac'},h('span',{class:'mu s'},c.last_at?tm(c.last_at):''),c.unread>0&&h('span',{class:'bd'},c.unread)))):[h('p',{class:'mu pad'},'هێشتا چاتێک نییە. بە ＋ چاتێکی نوێ دروست بکە.')]));
+  l.replaceChildren(...(chats.length?chats.map(c=>h('div',{class:'row',onclick:()=>openChat(c)},av(ct(c),'',c.kind==='dm'?(prof[c.peer]||{}).avatar_path:c.avatar_path),h('div',{class:'gr'},h('b',{},ct(c)),h('div',{class:'mu cut'},prev(c))),h('div',{class:'ac'},h('span',{class:'mu s'},c.last_at?tm(c.last_at):''),c.unread>0&&h('span',{class:'bd'},c.unread)))):[h('p',{class:'mu pad'},'هێشتا چاتێک نییە. بە ＋ چاتێکی نوێ دروست بکە.')]));
 }
 const openId=async id=>{await loadChats();const c=chats.find(x=>x.chat_id===id);c&&openChat(c)};
 
@@ -152,44 +154,60 @@ function newDM(){sheet('نامەی تایبەت بۆ…',others().map(p=>[p.name
 function newGroup(){
   push();const sel=new Set(),t=h('input',{placeholder:'ناوی گرووپ',maxlength:60});
   go(h('div',{class:'pg'},h('header',{},ib('→',()=>history.back()),h('b',{},'گرووپی نوێ')),
-    h('div',{class:'bdy'},t,others().map(p=>h('label',{class:'row'},av(p.name,'sm'),h('div',{class:'gr'},h('b',{},p.name)),h('input',{type:'checkbox',onchange:e=>e.target.checked?sel.add(p.id):sel.delete(p.id)}))),
+    h('div',{class:'bdy'},t,others().map(p=>h('label',{class:'row'},av(p.name,'sm',p.avatar_path),h('div',{class:'gr'},h('b',{},p.name)),h('input',{type:'checkbox',onchange:e=>e.target.checked?sel.add(p.id):sel.delete(p.id)}))),
       h('button',{class:'big',onclick:async()=>{if(!t.value.trim())return toast('ناوێک بنووسە');const {data,error}=await sb.rpc('create_group',{gtitle:t.value.trim(),members:[...sel]});if(error)return toast(error.message);openId(data)}},'دروستکردن'))));
 }
 
 async function openChat(c){
-  push();cur={id:c.chat_id,kind:c.kind,peer:c.peer,title:ct(c)};reply=null;msgs.clear();rx={};cm=[];
+  push();editing=null;cur={id:c.chat_id,kind:c.kind,peer:c.peer,title:ct(c),avatar:c.kind==='dm'?(prof[c.peer]||{}).avatar_path:c.avatar_path};reply=null;msgs.clear();rx={};cm=[];
   const txt=h('input',{placeholder:'نامەیەک بنووسە…',autocomplete:'off',onkeydown:e=>e.key==='Enter'&&sendT()});
-  const sendT=()=>{const t=txt.value.trim();if(!t)return;txt.value='';ins({kind:'text',body:t})};
+  TXT=txt;const sendT=async()=>{const t=txt.value.trim();if(!t)return;
+    if(editing){const m=editing;setEdit(null);txt.value='';const {error}=await sb.from('messages').update({body:t,edited:true}).eq('id',m.id);if(error)return toast(error.message);const n={...m,body:t,edited:true};msgs.set(m.id,n);upd(n);return}
+    txt.value='';ins({kind:'text',body:t})};
   RB=h('div',{class:'rb',hidden:''});TM=h('span',{class:'tm'},'0:00');
   COMP=h('div',{class:'cp'},h('label',{},'🖼',h('input',{type:'file',accept:'image/*',hidden:'',onchange:pickImg})),txt,ib('🎤',recStart),ib('➤',sendT));
   BAR=h('div',{class:'cp',hidden:''},ib('✕',()=>{cancel=true;rec.stop()}),TM,ib('➤',()=>rec.stop()));
-  go(h('div',{class:'pg'},h('header',{},ib('→',()=>history.back()),h('div',{class:'hdt',onclick:()=>cur.kind==='group'&&info()},av(cur.title,'sm'),h('b',{},cur.title))),h('div',{id:'ml',class:'bdy ml'}),RB,COMP,BAR));
+  go(h('div',{class:'pg'},h('header',{},ib('→',()=>history.back()),h('div',{class:'hdt',onclick:()=>cur.kind==='group'&&info()},av(cur.title,'sm',cur.avatar),h('b',{},cur.title))),h('div',{id:'ml',class:'bdy ml'}),RB,COMP,BAR));
   await loadCM();
   const {data}=await sb.from('messages').select('*').eq('chat_id',cur.id).order('created_at',{ascending:false}).limit(100);
   const ms=(data||[]).reverse();
   if(ms.length){const {data:rs}=await sb.from('reactions').select('*').in('message_id',ms.map(m=>m.id));(rs||[]).forEach(r=>rset(r,1))}
   ms.forEach(addMsg);sb.rpc('mark_read',{cid:cur.id});
 }
-const setReply=m=>{reply=m;RB.hidden=!m;RB.replaceChildren(h('span',{class:'cut'},m?'↩ '+nm(m.user_id)+': '+snip(m):''),ib('✕',()=>setReply(null)))};
+const setReply=m=>{if(m&&editing){editing=null;TXT.value=''}reply=m;RB.hidden=!m;RB.replaceChildren(h('span',{class:'cut'},m?'↩ '+nm(m.user_id)+': '+snip(m):''),ib('✕',()=>setReply(null)))};
 
-function hold(d,f){let t;const c=()=>clearTimeout(t);d.onpointerdown=()=>{t=setTimeout(f,450)};d.onpointerup=d.onpointercancel=d.onpointerleave=c}
+const setEdit=m=>{editing=m;if(m)reply=null;RB.hidden=!m;RB.replaceChildren(h('span',{class:'cut'},m?'✏️ '+snip(m):''),ib('✕',()=>{setEdit(null);TXT.value=''}));if(m){TXT.value=m.body;TXT.focus()}};
+function gest(d,m){
+  let x0,y0,sw=false,trig=false;
+  d.ontouchstart=e=>{const t=e.touches[0];x0=t.clientX;y0=t.clientY;sw=trig=false};
+  d.ontouchmove=e=>{const t=e.touches[0],dx=t.clientX-x0,dy=t.clientY-y0;
+    if(!sw&&Math.abs(dx)>12&&Math.abs(dx)>Math.abs(dy))sw=true;
+    if(sw){const v=Math.max(0,Math.min(dx,90));d.style.transform=`translateX(${v}px)`;trig=v>=70}};
+  d.ontouchend=()=>{d.style.transform='';if(trig){setReply(m);TXT.focus()}if(sw){swiped=1;setTimeout(()=>swiped=0,400)}};
+  d.onclick=e=>{if(swiped||e.target.closest('audio,button'))return;act(m)};
+}
 function body(m,near){
   if(m.kind==='text')return h('p',{},m.body);
   const e=h(m.kind==='image'?'img':'audio');
   if(m.kind==='voice'){e.controls=true;e.preload='metadata'}else e.onload=()=>{if(near)$('#ml').scrollTop=1e9};
   sign(m.file_path).then(u=>u&&(e.src=u));return e;
 }
-function addMsg(m){
-  if(msgs.has(m.id))return;msgs.set(m.id,m);
-  const mine=m.user_id===me,L=$('#ml');if(!L)return;
-  const near=mine||L.scrollHeight-L.scrollTop-L.clientHeight<200,q=m.reply_to&&msgs.get(m.reply_to);
-  const d=h('div',{id:'m'+m.id,class:'msg '+(mine?'me':'them'),oncontextmenu:e=>{e.preventDefault();act(m)}},
+function mkMsg(m,near){
+  const mine=m.user_id===me,q=m.reply_to&&msgs.get(m.reply_to);
+  const d=h('div',{id:'m'+m.id,class:'msg '+(mine?'me':'them')},
     !mine&&cur.kind==='group'&&h('b',{class:'nm'},nm(m.user_id)),
     m.reply_to&&h('div',{class:'qt'},q?nm(q.user_id)+': '+snip(q):'↩ …'),
     body(m,near),h('div',{id:'rx'+m.id,class:'rxs'}),
-    h('div',{class:'meta'},tm(m.created_at),mine&&h('span',{class:'seen','data-id':m.id})));
-  hold(d,()=>act(m));L.append(d);drawRx(m.id);seen();if(near)L.scrollTop=L.scrollHeight;
+    h('div',{class:'meta'},m.edited&&'دەستکاریکراو',tm(m.created_at),mine&&h('span',{class:'seen','data-id':m.id})));
+  gest(d,m);return d;
 }
+function addMsg(m){
+  if(msgs.has(m.id))return;msgs.set(m.id,m);
+  const L=$('#ml');if(!L)return;
+  const near=m.user_id===me||L.scrollHeight-L.scrollTop-L.clientHeight<200;
+  L.append(mkMsg(m,near));drawRx(m.id);seen();if(near)L.scrollTop=L.scrollHeight;
+}
+function upd(m){const o=document.getElementById('m'+m.id);if(!o)return;o.replaceWith(mkMsg(m,false));drawRx(m.id);seen()}
 function seen(){
   document.querySelectorAll('.seen').forEach(s=>{const m=msgs.get(+s.dataset.id);if(!m)return;
     const n=cm.filter(x=>x.user_id!==m.user_id&&new Date(x.last_read_at)>=new Date(m.created_at)).length;
@@ -197,7 +215,11 @@ function seen(){
 }
 function act(m){
   const row=h('div',{class:'emo'},['👍','❤️','😂','😮','😢','🙏'].map(x=>h('button',{onclick:e=>{e.target.closest('.ov').remove();react(m.id,x)}},x)));
-  sheet('',[row,['↩ وەڵامدانەوە',()=>setReply(m)],...((m.user_id===me||canAdmin())?[['🗑 سڕینەوە',()=>del(m)]]:[])]);
+  const mine=m.user_id===me;
+  sheet('',[row,['↩ وەڵامدانەوە',()=>{setReply(m);TXT.focus()}],
+    ...(m.kind==='text'?[['📋 کۆپی',()=>navigator.clipboard&&navigator.clipboard.writeText(m.body).then(()=>toast('کۆپی کرا'))]]:[]),
+    ...(mine&&m.kind==='text'?[['✏️ دەستکاری',()=>setEdit(m)]]:[]),
+    ...((mine||canAdmin())?[['🗑 سڕینەوە',()=>del(m)]]:[])]);
 }
 async function del(m){
   if(!confirm('ئەم نامەیە بسڕدرێتەوە؟'))return;
@@ -234,6 +256,14 @@ async function pickImg(e){
     if(p)ins({kind:'image',file_path:p});
   }catch(x){toast('وێنەکە نەخوێنرایەوە')}
 }
+function pickAv(cb){
+  const i=h('input',{type:'file',accept:'image/*'});
+  i.onchange=async()=>{const f=i.files[0];if(!f)return;
+    try{const bm=await createImageBitmap(f),k=Math.min(bm.width,bm.height),c=document.createElement('canvas');c.width=c.height=256;
+      c.getContext('2d').drawImage(bm,(bm.width-k)/2,(bm.height-k)/2,k,k,0,0,256,256);
+      const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.85)),p=await up(blob,'jpg','image/jpeg');if(p)cb(p)}catch(x){toast('وێنەکە نەخوێنرایەوە')}};
+  i.click();
+}
 let rec,chunks,t0,tick,cancel;
 async function recStart(){
   try{
@@ -254,10 +284,10 @@ async function recStart(){
 async function info(again){
   if(!again)push();await loadCM();const ad=canAdmin(),t=h('input',{value:cur.title,maxlength:60,...(ad?{}:{disabled:''})});
   go(h('div',{class:'pg'},h('header',{},ib('→',()=>history.back()),h('b',{},'زانیاری گرووپ')),
-    h('div',{class:'bdy'},t,
+    h('div',{class:'bdy'},h('div',{class:'avb',onclick:()=>ad&&pickAv(async p=>{const {error}=await sb.from('chats').update({avatar_path:p}).eq('id',cur.id);if(error)return toast(error.message);cur.avatar=p;info(1)})},av(cur.title,'lg',cur.avatar),ad&&h('span',{class:'mu s'},'گۆڕینی وێنە')),t,
       ad&&h('button',{class:'big',onclick:async()=>{const v=t.value.trim();if(!v)return;const {error}=await sb.from('chats').update({title:v}).eq('id',cur.id);if(error)return toast(error.message);cur.title=v;toast('پاشەکەوت کرا')}},'گۆڕینی ناو'),
       h('b',{},'ئەندامان ('+cm.length+')'),
-      cm.map(x=>h('div',{class:'row'},av(nm(x.user_id),'sm'),h('div',{class:'gr'},h('b',{},nm(x.user_id)),h('div',{class:'mu s'},x.role==='admin'?'ئەدمین':'')),ad&&x.user_id!==me&&ib('✕',()=>rm(x.user_id)))),
+      cm.map(x=>h('div',{class:'row'},av(nm(x.user_id),'sm',(prof[x.user_id]||{}).avatar_path),h('div',{class:'gr'},h('b',{},nm(x.user_id)),h('div',{class:'mu s'},x.role==='admin'?'ئەدمین':'')),ad&&x.user_id!==me&&ib('✕',()=>rm(x.user_id)))),
       ad&&h('button',{class:'big',onclick:()=>sheet('زیادکردن',others().filter(p=>!cm.some(x=>x.user_id===p.id)).map(p=>[p.name,async()=>{const {error}=await sb.rpc('add_member',{cid:cur.id,uid:p.id});if(error)toast(error.message);info(1)}]))},'＋ زیادکردنی ئەندام'),
       h('button',{class:'big',onclick:()=>rm(me)},'چوونە دەرەوەی گرووپ'))));
 }
@@ -266,19 +296,26 @@ async function rm(u){
   const {error}=await sb.rpc('remove_member',{cid:cur.id,uid:u});if(error)return toast(error.message);u===me?home():info(1);
 }
 
-function profile(){
-  push();const n=h('input',{value:prof[me].name,maxlength:30});
+function profile(again){
+  if(!again)push();
+  const n=h('input',{value:prof[me].name,maxlength:30}),pw=h('input',{type:'password',placeholder:'پاسۆردی نوێ (لانی کەم ٦ پیت)',autocomplete:'new-password'});
   go(h('div',{class:'pg'},h('header',{},ib('→',()=>history.back()),h('b',{},'ئەکاونتی من')),
-    h('div',{class:'bdy'},n,
+    h('div',{class:'bdy'},
+      h('div',{class:'avb',onclick:()=>pickAv(async p=>{const {error}=await sb.from('profiles').update({avatar_path:p}).eq('id',me);if(error)return toast(error.message);prof[me].avatar_path=p;profile(1)})},av(prof[me].name,'lg',prof[me].avatar_path),h('span',{class:'mu s'},'گۆڕینی وێنە')),
+      n,h('p',{class:'mu s'},'ئاگادار بە: بۆ چوونە ژوورەوە هەر ناوە یەکەمەکەت بەکاردێت.'),
       h('button',{class:'big',onclick:async()=>{const v=n.value.trim();if(!v)return;const {error}=await sb.from('profiles').update({name:v}).eq('id',me);if(error)return toast(error.message);prof[me].name=v;toast('پاشەکەوت کرا')}},'گۆڕینی ناو'),
+      pw,h('button',{class:'big',onclick:async()=>{if(pw.value.length<6)return toast('پاسۆرد لانی کەم ٦ پیت بێت');const {error}=await sb.auth.updateUser({password:pw.value});if(error)return toast(error.message);pw.value='';toast('پاسۆرد گۆڕدرا')}},'گۆڕینی پاسۆرد'),
       h('button',{class:'big',onclick:out},'چوونە دەرەوە'))));
 }
 async function admin(again){
-  if(!again)push();await loadProfiles();
-  go(h('div',{class:'pg'},h('header',{},ib('→',()=>history.back()),h('b',{},'بەڕێوەبردنی ئەندامان')),
-    h('div',{class:'bdy'},Object.values(prof).filter(p=>p.id!==me).map(p=>h('div',{class:'row'},av(p.name,'sm'),
-      h('div',{class:'gr'},h('b',{},p.name),h('div',{class:'mu s'},[p.banned&&'ڕاگیراو',p.is_admin&&'ئەدمین'].filter(Boolean).join(' · '))),
-      ib(p.banned?'✔️':'🚫',()=>aset(p.id,!p.banned,p.is_admin)),ib(p.is_admin?'⬇':'👑',()=>aset(p.id,p.banned,!p.is_admin)))))));
+  if(!again)push();await loadProfiles();const cp=h('input',{type:'password',placeholder:'پاسۆردی هاوبەشی نوێ',autocomplete:'off'});
+  go(h('div',{class:'pg'},h('header',{},ib('→',()=>history.back()),h('b',{},'بەڕێوەبردن')),
+    h('div',{class:'bdy'},h('b',{},'پاسۆردی هاوبەش'),cp,
+      h('button',{class:'big',onclick:async()=>{const v=cp.value.trim();if(v.length<4)return toast('لانی کەم ٤ پیت');const {error}=await sb.rpc('set_code',{newcode:v});if(error)return toast(error.message);cp.value='';toast('پاسۆردی هاوبەش گۆڕدرا')}},'گۆڕین'),
+      h('b',{},'ئەندامان'),
+      Object.values(prof).filter(p=>p.id!==me).map(p=>h('div',{class:'row'},av(p.name,'sm',p.avatar_path),
+        h('div',{class:'gr'},h('b',{},p.name),h('div',{class:'mu s'},[p.banned&&'ڕاگیراو',p.is_admin&&'ئەدمین'].filter(Boolean).join(' · '))),
+        ib(p.banned?'✔️':'🚫',()=>aset(p.id,!p.banned,p.is_admin)),ib(p.is_admin?'⬇':'👑',()=>aset(p.id,p.banned,!p.is_admin)))))));
 }
 async function aset(id,b,a){const {error}=await sb.rpc('admin_set',{uid:id,ban:b,adm:a});if(error)return toast(error.message);admin(1)}
 
