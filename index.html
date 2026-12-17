@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0F5C4D">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
 <title>چاتی ئێمە</title>
 <style>
 :root{--bg:#E8EDEF;--pn:#fff;--tx:#14201D;--mu:#68767A;--me:#0F5C4D;--bd:#D3DBDE;--nm:#0F5C4D}
@@ -53,6 +57,9 @@ header button{color:#fff;font-size:20px;padding:2px 8px}
 .sh button{padding:14px;text-align:start;font-size:17px}
 .sh .emo{display:flex;justify-content:space-around}.sh .emo button{font-size:28px;padding:6px}
 .av.lg{width:96px;height:96px;font-size:32px}.avb{display:flex;flex-direction:column;align-items:center;gap:6px;align-self:center}.msg{touch-action:pan-y}
+.cp textarea{flex:1;min-width:0;resize:none;max-height:120px;padding:10px 14px;border:1px solid var(--bd);border-radius:20px;background:var(--pn);font:inherit;color:inherit;line-height:1.4}
+.msg video{display:block;max-width:100%;max-height:300px;border-radius:8px}.msg img{cursor:pointer}
+.vw{position:fixed;inset:0;background:#000;z-index:8;display:flex;align-items:center;justify-content:center;touch-action:pinch-zoom}.vw img{max-width:100%;max-height:100%;object-fit:contain}.vw .x{position:absolute;top:calc(12px + env(safe-area-inset-top));inset-inline-end:14px;color:#fff;font-size:26px}
 .toast{position:fixed;top:12px;inset-inline:12px;background:#333;color:#fff;padding:10px 14px;border-radius:10px;z-index:9}
 </style>
 </head>
@@ -65,14 +72,24 @@ const sb=supabase.createClient(SB_URL,SB_KEY),$=s=>document.querySelector(s),roo
 const h=(t,p={},...c)=>{const e=document.createElement(t);for(const k in p){if(k.startsWith('on'))e[k]=p[k];else if(k==='class')e.className=p[k];else e.setAttribute(k,p[k])}e.append(...c.flat().filter(x=>x!=null&&x!==false));return e};
 const go=e=>root.replaceChildren(e),push=()=>history.pushState({},''),ib=(t,f)=>h('button',{onclick:f},t);
 const toast=m=>{const t=h('div',{class:'toast'},m);document.body.append(t);setTimeout(()=>t.remove(),3500)};
-let me,prof={},chats=[],cur=null,cm=[],msgs=new Map(),rx={},reply=null,urls={},ch,RB,COMP,BAR,TM,TXT,editing=null,swiped=0;
+let me,prof={},chats=[],cur=null,cm=[],msgs=new Map(),rx={},reply=null,urls={},ch,RB,COMP,BAR,TM,TXT,editing=null,swiped=0,VW,cache={};
 const nm=id=>(prof[id]||{}).name||'؟';
 const norm=s=>s.normalize('NFKC').trim().toLowerCase().replace(/[\u064A\u0649]/g,'ی').replace(/\u0643/g,'ک').replace(/[\u06D5\u0629]/g,'ه').replace(/[\u064B-\u065F\u0640]/g,'').replace(/\s+/g,' ');
 const mk=async k=>{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(k));return [...new Uint8Array(b)].slice(0,20).map(x=>x.toString(16).padStart(2,'0')).join('')+'@members.example.com'};
 const av=(n,s='',path)=>{const d=h('div',{class:'av '+s,style:`background:hsl(${[...n].reduce((a,c)=>a+c.charCodeAt(0),0)%360} 45% 38%)`},[...n][0]||'?');if(path)sign(path).then(u=>{if(u){d.style.background=`url(${u}) center/cover`;d.textContent=''}});return d};
 const tm=d=>new Date(d).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
-const sign=p=>urls[p]||(urls[p]=sb.storage.from(BK).createSignedUrl(p,86400).then(r=>r.data&&r.data.signedUrl));
-const snip=m=>m.kind==='voice'?'🎤':m.kind==='image'?'📷':(m.body||'').slice(0,40);
+const sign=p=>urls[p]||(urls[p]=sb.storage.from(BK).createSignedUrl(p,86400).then(r=>{const u=r.data&&r.data.signedUrl;if(!u)delete urls[p];return u}));
+function presign(ms){const ps=[...new Set(ms.filter(m=>m.file_path&&!urls[m.file_path]).map(m=>m.file_path))];if(!ps.length)return;const bp=sb.storage.from(BK).createSignedUrls(ps,86400);ps.forEach(p=>urls[p]=bp.then(r=>{const x=r.data&&r.data.find(d=>d.path===p),u=x&&x.signedUrl;if(!u)delete urls[p];return u}))}
+const markRead=()=>cur&&sb.rpc('mark_read',{cid:cur.id}).then(()=>{});
+const grow=t=>{t.style.height='auto';t.style.height=Math.min(t.scrollHeight,120)+'px'};
+const sig=ms=>ms.map(m=>m.id+(m.edited?'e':'')+((m.reactions||[]).length)).join();
+function viewer(u){push();VW=h('div',{class:'vw',onclick:()=>history.back()},h('img',{src:u}),h('button',{class:'x'},'✕'));document.body.append(VW)}
+function paint(ms){
+  const L=$('#ml');if(!L)return;L.replaceChildren();msgs.clear();rx={};presign(ms);
+  ms.forEach(m=>(m.reactions||[]).forEach(r=>rset(r,1)));
+  ms.forEach(m=>addMsg(m,1));seen();L.scrollTop=L.scrollHeight;
+}
+const snip=m=>m.kind==='voice'?'🎤':m.kind==='image'?'📷':m.kind==='video'?'🎬':(m.body||'').slice(0,40);
 const ct=c=>c.kind==='dm'?nm(c.peer):(c.title||'گرووپ');
 const others=()=>Object.values(prof).filter(p=>p.id!==me&&!p.banned).sort((a,b)=>a.name.localeCompare(b.name));
 const canAdmin=()=>prof[me].is_admin||cm.some(x=>x.user_id===me&&x.role==='admin');
@@ -125,7 +142,7 @@ let lt;const later=()=>{clearTimeout(lt);lt=setTimeout(async()=>{await loadChats
 function listen(){
   if(ch)return;ch=sb.channel('app');
   const on=(ev,t,f)=>ch.on('postgres_changes',{event:ev,schema:'public',table:t},f);
-  on('INSERT','messages',async p=>{const m=p.new;if(!prof[m.user_id])await loadProfiles();if(cur&&cur.id===m.chat_id){addMsg(m);if(m.user_id!==me)sb.rpc('mark_read',{cid:cur.id})}else later()});
+  on('INSERT','messages',async p=>{const m=p.new;if(!prof[m.user_id])await loadProfiles();if(cur&&cur.id===m.chat_id){addMsg(m);if(m.user_id!==me)markRead()}else later()});
   on('DELETE','messages',p=>{const e=document.getElementById('m'+p.old.id);e&&e.remove();msgs.delete(p.old.id);later()});
   on('*','chat_members',p=>{if(p.eventType==='UPDATE'){if(cur&&p.new.chat_id===cur.id){const x=cm.find(c=>c.user_id===p.new.user_id);if(x){x.last_read_at=p.new.last_read_at;seen()}}}else{later();if(cur&&cur.kind==='group')loadCM()}});
   on('UPDATE','messages',p=>{const m=p.new;if(cur&&cur.id===m.chat_id&&msgs.has(m.id)){msgs.set(m.id,m);upd(m)}});
@@ -133,17 +150,17 @@ function listen(){
   on('DELETE','reactions',p=>rset(p.old,0));
   ch.subscribe();
 }
-document.addEventListener('visibilitychange',async()=>{if(document.hidden||!me)return;if(cur){const last=Math.max(0,...msgs.keys());const {data}=await sb.from('messages').select('*').eq('chat_id',cur.id).gt('id',last).order('id');(data||[]).forEach(addMsg);sb.rpc('mark_read',{cid:cur.id})}else later()});
-addEventListener('popstate',()=>{if(me)home()});
+document.addEventListener('visibilitychange',async()=>{if(document.hidden||!me)return;if(cur){const last=Math.max(0,...msgs.keys());const {data}=await sb.from('messages').select('*').eq('chat_id',cur.id).gt('id',last).order('id');(data||[]).forEach(m=>addMsg(m));markRead()}else later()});
+addEventListener('popstate',()=>{if(VW){VW.remove();VW=null;return}if(me)home()});
 
 async function home(){
   cur=null;
   go(h('div',{class:'pg'},h('header',{},h('b',{},'چاتی ئێمە'),h('span',{class:'sp'}),
     ib('＋',()=>sheet('',[['گرووپی نوێ',newGroup],['نامەی تایبەت',newDM]])),ib('⚙',profile),prof[me].is_admin&&ib('👑',()=>admin())),
     h('div',{id:'cl',class:'bdy'})));
-  renderList();await loadProfiles();await loadChats();renderList();
+  renderList();await Promise.all([loadProfiles(),loadChats()]);renderList();
 }
-const prev=c=>c.last_kind==='voice'?'🎤 دەنگ':c.last_kind==='image'?'📷 وێنە':c.last_body||'';
+const prev=c=>c.last_kind==='voice'?'🎤 دەنگ':c.last_kind==='image'?'📷 وێنە':c.last_kind==='video'?'🎬 ڤیدیۆ':c.last_body||'';
 function renderList(){
   const l=$('#cl');if(!l)return;
   l.replaceChildren(...(chats.length?chats.map(c=>h('div',{class:'row',onclick:()=>openChat(c)},av(ct(c),'',c.kind==='dm'?(prof[c.peer]||{}).avatar_path:c.avatar_path),h('div',{class:'gr'},h('b',{},ct(c)),h('div',{class:'mu cut'},prev(c))),h('div',{class:'ac'},h('span',{class:'mu s'},c.last_at?tm(c.last_at):''),c.unread>0&&h('span',{class:'bd'},c.unread)))):[h('p',{class:'mu pad'},'هێشتا چاتێک نییە. بە ＋ چاتێکی نوێ دروست بکە.')]));
@@ -159,38 +176,49 @@ function newGroup(){
 }
 
 async function openChat(c){
-  push();editing=null;cur={id:c.chat_id,kind:c.kind,peer:c.peer,title:ct(c),avatar:c.kind==='dm'?(prof[c.peer]||{}).avatar_path:c.avatar_path};reply=null;msgs.clear();rx={};cm=[];
-  const txt=h('input',{placeholder:'نامەیەک بنووسە…',autocomplete:'off',onkeydown:e=>e.key==='Enter'&&sendT()});
+  push();c.unread=0;editing=null;cur={id:c.chat_id,kind:c.kind,peer:c.peer,title:ct(c),avatar:c.kind==='dm'?(prof[c.peer]||{}).avatar_path:c.avatar_path};reply=null;msgs.clear();rx={};cm=[];
+  const txt=h('textarea',{rows:1,placeholder:'نامەیەک بنووسە…',autocomplete:'off',autocorrect:'off',autocapitalize:'off',spellcheck:'false',enterkeyhint:'send',dir:'auto',oninput:e=>grow(e.target),onkeydown:e=>{if(e.key==='Enter'&&!e.shiftKey&&!/Android|iPhone|iPad/i.test(navigator.userAgent)){e.preventDefault();sendT()}}});
   TXT=txt;const sendT=async()=>{const t=txt.value.trim();if(!t)return;
-    if(editing){const m=editing;setEdit(null);txt.value='';const {error}=await sb.from('messages').update({body:t,edited:true}).eq('id',m.id);if(error)return toast(error.message);const n={...m,body:t,edited:true};msgs.set(m.id,n);upd(n);return}
-    txt.value='';ins({kind:'text',body:t})};
+    if(editing){const m=editing;setEdit(null);txt.value='';grow(txt);const {error}=await sb.from('messages').update({body:t,edited:true}).eq('id',m.id);if(error)return toast(error.message);const n={...m,body:t,edited:true};msgs.set(m.id,n);upd(n);return}
+    txt.value='';grow(txt);ins({kind:'text',body:t})};
   RB=h('div',{class:'rb',hidden:''});TM=h('span',{class:'tm'},'0:00');
-  COMP=h('div',{class:'cp'},h('label',{},'🖼',h('input',{type:'file',accept:'image/*',hidden:'',onchange:pickImg})),txt,ib('🎤',recStart),ib('➤',sendT));
+  COMP=h('div',{class:'cp'},h('label',{},'🖼',h('input',{type:'file',accept:'image/*,video/*',hidden:'',onchange:pickImg})),txt,ib('🎤',recStart),ib('➤',sendT));
   BAR=h('div',{class:'cp',hidden:''},ib('✕',()=>{cancel=true;rec.stop()}),TM,ib('➤',()=>rec.stop()));
   go(h('div',{class:'pg'},h('header',{},ib('→',()=>history.back()),h('div',{class:'hdt',onclick:()=>cur.kind==='group'&&info()},av(cur.title,'sm',cur.avatar),h('b',{},cur.title))),h('div',{id:'ml',class:'bdy ml'}),RB,COMP,BAR));
-  await loadCM();
-  const {data}=await sb.from('messages').select('*').eq('chat_id',cur.id).order('created_at',{ascending:false}).limit(100);
-  const ms=(data||[]).reverse();
-  if(ms.length){const {data:rs}=await sb.from('reactions').select('*').in('message_id',ms.map(m=>m.id));(rs||[]).forEach(r=>rset(r,1))}
-  ms.forEach(addMsg);sb.rpc('mark_read',{cid:cur.id});
+  const id=cur.id,cached=cache[id];if(cached)paint(cached);
+  const [,r]=await Promise.all([loadCM(),sb.from('messages').select('*,reactions(*)').eq('chat_id',id).order('created_at',{ascending:false}).limit(100)]);
+  if(!cur||cur.id!==id)return;
+  if(r.error)return toast(r.error.message);
+  const ms=(r.data||[]).reverse();cache[id]=ms;
+  if(!cached||sig(cached)!==sig(ms))paint(ms);
+  markRead();
 }
-const setReply=m=>{if(m&&editing){editing=null;TXT.value=''}reply=m;RB.hidden=!m;RB.replaceChildren(h('span',{class:'cut'},m?'↩ '+nm(m.user_id)+': '+snip(m):''),ib('✕',()=>setReply(null)))};
+const setReply=m=>{if(m&&editing){editing=null;TXT.value='';grow(TXT)}reply=m;RB.hidden=!m;RB.replaceChildren(h('span',{class:'cut'},m?'↩ '+nm(m.user_id)+': '+snip(m):''),ib('✕',()=>setReply(null)))};
 
-const setEdit=m=>{editing=m;if(m)reply=null;RB.hidden=!m;RB.replaceChildren(h('span',{class:'cut'},m?'✏️ '+snip(m):''),ib('✕',()=>{setEdit(null);TXT.value=''}));if(m){TXT.value=m.body;TXT.focus()}};
+const setEdit=m=>{editing=m;if(m)reply=null;RB.hidden=!m;RB.replaceChildren(h('span',{class:'cut'},m?'✏️ '+snip(m):''),ib('✕',()=>{setEdit(null);TXT.value='';grow(TXT)}));if(m){TXT.value=m.body;grow(TXT);TXT.focus()}};
 function gest(d,m){
-  let x0,y0,sw=false,trig=false;
-  d.ontouchstart=e=>{const t=e.touches[0];x0=t.clientX;y0=t.clientY;sw=trig=false};
-  d.ontouchmove=e=>{const t=e.touches[0],dx=t.clientX-x0,dy=t.clientY-y0;
-    if(!sw&&Math.abs(dx)>12&&Math.abs(dx)>Math.abs(dy))sw=true;
+  let x0,y0,sw=false,lp=false,trig=false,t;
+  const stop=()=>clearTimeout(t),flag=()=>{swiped=1;setTimeout(()=>swiped=0,500)};
+  d.ontouchstart=e=>{const q=e.touches[0];x0=q.clientX;y0=q.clientY;sw=lp=trig=false;t=setTimeout(()=>{lp=true;flag();act(m)},500)};
+  d.ontouchmove=e=>{const q=e.touches[0],dx=q.clientX-x0,dy=q.clientY-y0;
+    if(Math.abs(dx)>10||Math.abs(dy)>10)stop();
+    if(!sw&&!lp&&Math.abs(dx)>12&&Math.abs(dx)>Math.abs(dy))sw=true;
     if(sw){const v=Math.max(0,Math.min(dx,90));d.style.transform=`translateX(${v}px)`;trig=v>=70}};
-  d.ontouchend=()=>{d.style.transform='';if(trig){setReply(m);TXT.focus()}if(sw){swiped=1;setTimeout(()=>swiped=0,400)}};
-  d.onclick=e=>{if(swiped||e.target.closest('audio,button'))return;act(m)};
+  d.ontouchend=d.ontouchcancel=()=>{stop();d.style.transform='';if(trig){setReply(m);TXT.focus()}if(sw||lp)flag()};
+  d.oncontextmenu=e=>e.preventDefault();
+  d.onclick=e=>{if(swiped||e.target.closest('audio,button,video'))return;act(m)};
 }
-function body(m,near){
+function body(m){
   if(m.kind==='text')return h('p',{},m.body);
-  const e=h(m.kind==='image'?'img':'audio');
-  if(m.kind==='voice'){e.controls=true;e.preload='metadata'}else e.onload=()=>{if(near)$('#ml').scrollTop=1e9};
-  sign(m.file_path).then(u=>u&&(e.src=u));return e;
+  if(m.kind==='voice'){const e=h('audio',{controls:'',preload:'metadata'});sign(m.file_path).then(u=>u&&(e.src=u));return e}
+  const v=m.kind==='video',e=v?h('video',{controls:'',playsinline:'',preload:'metadata'}):h('img');
+  if(v)sign(m.file_path).then(u=>u&&(e.src=u+'#t=0.1'));
+  else{
+    e.onload=()=>{const L=$('#ml');if(L&&L.scrollHeight-L.scrollTop-L.clientHeight<e.offsetHeight+200)L.scrollTop=L.scrollHeight};
+    e.onclick=ev=>{if(swiped)return;ev.stopPropagation();sign(m.file_path).then(u=>u&&viewer(u))};
+    sign(m.file_path).then(u=>u&&(e.src=u));
+  }
+  return e;
 }
 function mkMsg(m,near){
   const mine=m.user_id===me,q=m.reply_to&&msgs.get(m.reply_to);
@@ -201,11 +229,12 @@ function mkMsg(m,near){
     h('div',{class:'meta'},m.edited&&'دەستکاریکراو',tm(m.created_at),mine&&h('span',{class:'seen','data-id':m.id})));
   gest(d,m);return d;
 }
-function addMsg(m){
+function addMsg(m,bulk){
   if(msgs.has(m.id))return;msgs.set(m.id,m);
   const L=$('#ml');if(!L)return;
-  const near=m.user_id===me||L.scrollHeight-L.scrollTop-L.clientHeight<200;
-  L.append(mkMsg(m,near));drawRx(m.id);seen();if(near)L.scrollTop=L.scrollHeight;
+  const near=bulk||m.user_id===me||L.scrollHeight-L.scrollTop-L.clientHeight<200;
+  L.append(mkMsg(m));drawRx(m.id);
+  if(!bulk){seen();if(near)L.scrollTop=L.scrollHeight;const k=cache[m.chat_id];if(k&&!k.some(x=>x.id===m.id))k.push(m)}
 }
 function upd(m){const o=document.getElementById('m'+m.id);if(!o)return;o.replaceWith(mkMsg(m,false));drawRx(m.id);seen()}
 function seen(){
@@ -249,6 +278,12 @@ async function up(blob,ext,type){
 }
 async function pickImg(e){
   const f=e.target.files[0];e.target.value='';if(!f)return;
+  if(f.type.startsWith('video/')){
+    if(f.size>50*1024*1024)return toast('قەبارەی ڤیدیۆ لە ٥٠ مێگابایت زیاتر نەبێت');
+    toast('ڤیدیۆ دەنێردرێت…');
+    const p=await up(f,((f.name.match(/\.(\w{2,5})$/)||[,'mp4'])[1]).toLowerCase(),f.type);
+    if(p)ins({kind:'video',file_path:p});return;
+  }
   try{
     const bm=await createImageBitmap(f),s=Math.min(1,1280/Math.max(bm.width,bm.height)),c=document.createElement('canvas');
     c.width=bm.width*s;c.height=bm.height*s;c.getContext('2d').drawImage(bm,0,0,c.width,c.height);
@@ -319,6 +354,7 @@ async function admin(again){
 }
 async function aset(id,b,a){const {error}=await sb.rpc('admin_set',{uid:id,ban:b,adm:a});if(error)return toast(error.message);admin(1)}
 
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 boot();
 </script>
 </body>
