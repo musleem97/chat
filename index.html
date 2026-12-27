@@ -191,8 +191,15 @@ function authScreen(){
         if(r.error)return e.textContent=r.error.message;
         if(!r.data.session)return e.textContent='Turn off "Confirm email" in Supabase';
       }
-      const j=await sb.rpc('join_chat',{code,uname:key,display_name:name});
-      if(j.error){await sb.auth.signOut();return e.textContent=/wrong/.test(j.error.message)?'Wrong code2':/banned/.test(j.error.message)?'You are suspended in this space':j.error.message}
+      let j=await sb.rpc('join_chat',{code,uname:key,display_name:name});
+      if(j.error&&/wrong/.test(j.error.message)){
+        const ms=await sb.rpc('my_spaces');
+        if((ms.data||[]).some(x=>x.is_admin)&&confirm('This code2 does not exist yet.\nCreate a NEW space with this code2?')){
+          const sn=(prompt('Name for the new space:','New space')||'').trim();
+          if(sn)j=await sb.rpc('create_space',{sname:sn,scode:code});
+        }
+      }
+      if(j.error){await sb.auth.signOut();const m=j.error.message;return e.textContent=/wrong/.test(m)?'Wrong code2':/banned/.test(m)?'You are suspended in this space':/short/.test(m)?'code2 must be at least 4 characters':m}
       try{localStorage.setItem('sp',j.data)}catch(x){}
       boot();
     }finally{bt.disabled=false}
