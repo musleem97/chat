@@ -75,6 +75,11 @@ header button{color:#fff;font-size:20px;padding:2px 8px}
 .ep{background:var(--pn);height:260px;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom)}
 .et{display:flex;border-bottom:1px solid var(--bd)}.et button{flex:1;font-size:22px;padding:8px 0;opacity:.5}.et button.on{opacity:1;border-bottom:2px solid var(--me)}.et button:last-child{opacity:.8}
 .eg{flex:1;overflow-y:auto;display:grid;grid-template-columns:repeat(8,1fr);align-content:start;padding:6px}.eg button{font-size:26px;padding:6px 0}
+.nm{cursor:pointer}
+.vp{display:flex;align-items:center;gap:8px;min-width:210px}
+.vpb{width:38px;height:38px;border-radius:50%;background:var(--me);color:#fff;font-size:13px;flex:none}.me .vpb{background:#fff;color:var(--me)}
+.vbar{--p:0%;flex:1;height:20px;cursor:pointer;background:linear-gradient(currentColor,currentColor) 0 50%/var(--p) 4px no-repeat,linear-gradient(rgba(127,127,127,.4),rgba(127,127,127,.4)) 0 50%/100% 4px no-repeat}
+.vt{min-width:34px;text-align:end}
 .toast{position:fixed;top:12px;inset-inline:12px;background:#333;color:#fff;padding:10px 14px;border-radius:10px;z-index:9}
 </style>
 </head>
@@ -131,8 +136,35 @@ const norm=s=>s.normalize('NFKC').trim().toLowerCase().replace(/[\u064A\u0649]/g
 const mk=async k=>{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(k));return [...new Uint8Array(b)].slice(0,20).map(x=>x.toString(16).padStart(2,'0')).join('')+'@members.example.com'};
 const av=(n,s='',path)=>{const d=h('div',{class:'av '+s,style:`background:hsl(${[...n].reduce((a,c)=>a+c.charCodeAt(0),0)%360} 45% 38%)`},[...n][0]||'?');if(path)sign(path).then(u=>{if(u){d.style.background=`url(${u}) center/cover`;d.textContent=''}});return d};
 const tm=d=>new Date(d).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
-const sign=p=>urls[p]||(urls[p]=sb.storage.from(BK).createSignedUrl(p,86400).then(r=>{const u=r.data&&r.data.signedUrl;if(!u)delete urls[p];return u}));
-function presign(ms){const ps=[...new Set(ms.filter(m=>m.file_path&&!urls[m.file_path]).map(m=>m.file_path))];if(!ps.length)return;const bp=sb.storage.from(BK).createSignedUrls(ps,86400);ps.forEach(p=>urls[p]=bp.then(r=>{const x=r.data&&r.data.find(d=>d.path===p),u=x&&x.signedUrl;if(!u)delete urls[p];return u}))}
+const LS={get:k=>{try{return JSON.parse(localStorage.getItem(k))}catch(x){return null}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(x){}}};
+let urlS=LS.get('urls')||{},urlT,profAt=0;
+const keepUrls=()=>{clearTimeout(urlT);urlT=setTimeout(()=>{const k=Object.keys(urlS);if(k.length>400)k.slice(0,k.length-400).forEach(x=>delete urlS[x]);LS.set('urls',urlS)},1500)};
+const fresh=p=>urlS[p]&&urlS[p].exp>Date.now();
+const got=(p,u)=>{if(!u)delete urls[p];else{urlS[p]={u,exp:Date.now()+82800000};keepUrls()}return u};
+const sign=p=>urls[p]||(urls[p]=fresh(p)?Promise.resolve(urlS[p].u):sb.storage.from(BK).createSignedUrl(p,86400).then(r=>got(p,r.data&&r.data.signedUrl)));
+function presign(ms){const ps=[...new Set(ms.filter(m=>m.file_path&&!urls[m.file_path]&&!fresh(m.file_path)).map(m=>m.file_path))];if(!ps.length)return;const bp=sb.storage.from(BK).createSignedUrls(ps,86400);ps.forEach(p=>urls[p]=bp.then(r=>{const x=r.data&&r.data.find(d=>d.path===p);return got(p,x&&x.signedUrl)}))}
+const mmss=t=>{t=Math.max(0,Math.round(t||0));return Math.floor(t/60)+':'+String(t%60).padStart(2,'0')};
+let PA=null;
+function voiceEl(m){
+  const url=sign(m.file_path);let a=null;
+  const btn=h('button',{class:'vpb'},'▶'),bar=h('div',{class:'vbar'}),tx=h('span',{class:'vt s'},mmss(m.duration));
+  const total=()=>m.duration||(a&&isFinite(a.duration)?a.duration:0)||1;
+  btn.onclick=async e=>{
+    e.stopPropagation();
+    if(!a){
+      a=new Audio();a.preload='auto';
+      a.onplay=()=>{btn.textContent='❚❚'};a.onpause=()=>{btn.textContent='▶'};
+      a.onended=()=>{bar.style.setProperty('--p','0%');tx.textContent=mmss(m.duration);if(PA===a)PA=null};
+      a.ontimeupdate=()=>{bar.style.setProperty('--p',Math.min(100,a.currentTime/total()*100)+'%');tx.textContent=mmss(a.currentTime)};
+      a.onerror=()=>toast('This voice cannot be played on this device');
+      const u=await url;if(!u){a=null;return toast('Could not load the voice')}a.src=u;
+    }
+    if(a.paused){if(PA&&PA!==a)PA.pause();PA=a;try{await a.play()}catch(x){toast('Cannot play this voice on this device')}}
+    else a.pause();
+  };
+  bar.onclick=e=>{e.stopPropagation();if(!a)return;const r=bar.getBoundingClientRect();a.currentTime=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*total()};
+  return h('div',{class:'vp'},btn,bar,tx);
+}
 const markRead=()=>cur&&sb.rpc('mark_read',{cid:cur.id}).then(()=>{});
 const grow=t=>{t.style.height='auto';t.style.height=Math.min(t.scrollHeight,120)+'px'};
 const sig=ms=>ms.map(m=>m.id+(m.edited?'e':'')+((m.reactions||[]).length)).join();
@@ -148,18 +180,19 @@ const others=()=>Object.values(prof).filter(p=>p.id!==me&&!p.banned).sort((a,b)=
 const canAdmin=()=>prof[me].is_admin||cm.some(x=>x.user_id===me&&x.role==='admin');
 const sheet=(t,items)=>{const o=h('div',{class:'ov',onclick:e=>e.target===o&&closeOv(o)},h('div',{class:'sh'},t&&h('div',{class:'mu pad'},t),items.map(i=>Array.isArray(i)?h('button',{onclick:()=>{closeOv(o);i[1]()}},i[0]):i)));addOv(o)};
 const upBtn=()=>{if(UPB)UPB.innerHTML=(TXT.value.trim()||editing)?IC.send:IC.mic};
-const out=async()=>{await sb.auth.signOut();location.reload()};
+const out=async()=>{await sb.auth.signOut();try{localStorage.clear()}catch(x){}location.reload()};
 
-async function loadProfiles(){const {data}=await sb.from('profiles').select('id,username,name,avatar_path,is_admin,banned');prof={};(data||[]).forEach(p=>prof[p.id]=p)}
-async function loadChats(){const {data,error}=await sb.rpc('my_chats');if(error)return toast(error.message);chats=data||[];if(chats.some(c=>c.peer&&!prof[c.peer]))await loadProfiles()}
+async function loadProfiles(){const {data}=await sb.from('profiles').select('id,username,name,avatar_path,is_admin,banned');prof={};(data||[]).forEach(p=>prof[p.id]=p);profAt=Date.now();LS.set('prof',prof);presign(Object.values(prof).map(p=>({file_path:p.avatar_path})))}
+async function loadChats(){const {data,error}=await sb.rpc('my_chats');if(error)return toast(error.message);chats=data||[];LS.set('chats',chats);presign(chats.map(c=>({file_path:c.avatar_path})));if(chats.some(c=>c.peer&&!prof[c.peer]))await loadProfiles()}
 async function loadCM(){if(!cur)return;const {data}=await sb.from('chat_members').select('user_id,role,last_read_at').eq('chat_id',cur.id);cm=data||[];if(cm.some(x=>!prof[x.user_id]))await loadProfiles();seen()}
 
 async function boot(){
   const {data:{session}}=await sb.auth.getSession();
   if(!session)return authScreen();
-  me=session.user.id;await loadProfiles();
-  const p=prof[me];if(!p)return authScreen();
-  if(p.banned)return go(h('div',{class:'box'},h('p',{},'Your account has been suspended.'),h('button',{class:'big',onclick:out},'Log out')));
+  me=session.user.id;
+  if(LS.get('uid')!==me){try{localStorage.clear()}catch(x){}LS.set('uid',me);urlS={}}
+  prof=LS.get('prof')||{};chats=LS.get('chats')||[];
+  if(!prof[me]){await loadProfiles();if(!prof[me])return authScreen()}
   listen();home();
 }
 
@@ -211,7 +244,11 @@ async function home(){
   cur=null;SQ=null;stack.length=0;
   go(h('div',{class:'pg'},h('header',{id:'hd'}),h('div',{id:'cl',class:'bdy'}),
     sv('pen',()=>sheet('',[['New group',newGroup],['Private chat',newDM]]),'fab')));
-  drawHd();renderList();await Promise.all([loadProfiles(),loadChats()]);drawHd();renderList();
+  drawHd();renderList();
+  await Promise.all([Date.now()-profAt>30000?loadProfiles():0,loadChats()]);
+  if(!prof[me])return authScreen();
+  if(prof[me].banned)return go(h('div',{class:'box'},h('p',{},'Your account has been suspended.'),h('button',{class:'big',onclick:out},'Log out')));
+  drawHd();renderList();
 }
 function drawHd(){
   const hd=$('#hd');if(!hd)return;
@@ -222,14 +259,14 @@ function drawHd(){
 const prev=c=>c.last_kind==='voice'?'🎤 Voice':c.last_kind==='image'?'📷 Photo':c.last_kind==='video'?'🎬 Video':c.last_kind==='file'?'📎 File':c.last_body||'';
 function press(d,tap,hold){
   let x0,y0,t,fired=false;
-  d.ontouchstart=e=>{const q=e.touches[0];x0=q.clientX;y0=q.clientY;fired=false;t=setTimeout(()=>{fired=true;hold()},500)};
-  d.ontouchmove=e=>{const q=e.touches[0];if(Math.abs(q.clientX-x0)>10||Math.abs(q.clientY-y0)>10)clearTimeout(t)};
-  d.ontouchend=d.ontouchcancel=()=>clearTimeout(t);
+  d.ontouchstart=e=>{e.stopPropagation();const q=e.touches[0];x0=q.clientX;y0=q.clientY;fired=false;t=setTimeout(()=>{fired=true;hold()},500)};
+  d.ontouchmove=e=>{e.stopPropagation();const q=e.touches[0];if(Math.abs(q.clientX-x0)>10||Math.abs(q.clientY-y0)>10)clearTimeout(t)};
+  d.ontouchend=d.ontouchcancel=e=>{e.stopPropagation();clearTimeout(t)};
   d.oncontextmenu=e=>e.preventDefault();
   d.onclick=()=>{if(fired){fired=false;return}tap()};
 }
 function chatMenu(c){
-  const adm=c.my_role==='admin'||prof[me].is_admin,done=async()=>{delete cache[c.chat_id];await loadChats();renderList()};
+  const adm=c.my_role==='admin'||prof[me].is_admin,done=async()=>{delete cache[c.chat_id];try{localStorage.removeItem('m_'+c.chat_id)}catch(x){}await loadChats();renderList()};
   sheet(ct(c),[
     [c.pinned?'📌 Unpin':'📌 Pin to top',async()=>{const {error}=await sb.rpc('set_pin',{cid:c.chat_id,p:!c.pinned});if(error)return toast(error.message);done()}],
     ['🧹 Clear history (for me)',async()=>{if(!confirm('Clear all messages in this chat for you?'))return;const {error}=await sb.rpc('clear_chat',{cid:c.chat_id});if(error)return toast(error.message);done()}],
@@ -250,7 +287,8 @@ function renderList(){
 }
 const openId=async(id,rep)=>{await loadChats();const c=chats.find(x=>x.chat_id===id);c&&openChat(c,rep)};
 
-function newDM(){sheet('Private chat with…',others().map(p=>[p.name,async()=>{const {data,error}=await sb.rpc('open_dm',{peer:p.id});if(error)return toast(error.message);openId(data)}]))}
+async function dmWith(uid){const {data,error}=await sb.rpc('open_dm',{peer:uid});if(error)return toast(error.message);openId(data)}
+function newDM(){const L=others();sheet('Private chat with…',L.length?L.map(p=>[p.name,()=>dmWith(p.id)]):[h('div',{class:'mu pad'},'No one to show yet. An admin can add you to a group.')])}
 function showNewGroup(){
   const sel=new Set(),t=h('input',{placeholder:'Group name',maxlength:60});
   go(h('div',{class:'pg'},h('header',{},ib('←',back),h('b',{},'New group')),
@@ -269,12 +307,12 @@ async function showChat(c){
   EP=emojiPanel();COMP=h('div',{class:'cp'},h('div',{class:'pill'},sv('smile',()=>toggleEmoji(),'cbtn'),txt,sv('clip',()=>attach(),'cbtn')),UPB);
   BAR=h('div',{class:'cp',hidden:''},ib('🗑',()=>{cancel=true;rec.stop()}),TM,sv('send',()=>rec.stop(),'cbtn main'));
   go(h('div',{class:'pg'},h('header',{},ib('←',back),h('div',{class:'hdt',onclick:()=>info()},av(cur.title,'sm',cur.avatar),h('b',{},cur.title))),h('div',{id:'ml',class:'bdy ml'}),RB,COMP,BAR,EP));
-  const id=cur.id,cached=cache[id];if(cached)paint(cached);
+  const id=cur.id,cached=cache[id]||LS.get('m_'+id);if(cached)paint(cached);
   let q=sb.from('messages').select('*,reactions(*)').eq('chat_id',id);if(cur.cleared)q=q.gt('created_at',cur.cleared);
   const [,r]=await Promise.all([loadCM(),q.order('created_at',{ascending:false}).limit(100)]);
   if(!cur||cur.id!==id)return;
   if(r.error)return toast(r.error.message);
-  const ms=(r.data||[]).reverse();cache[id]=ms;
+  const ms=(r.data||[]).reverse();cache[id]=ms;LS.set('m_'+id,ms.slice(-40));
   if(!cached||sig(cached)!==sig(ms))paint(ms);
   markRead();
 }
@@ -291,12 +329,12 @@ function gest(d,m){
     if(sw){const v=Math.max(0,Math.min(dx,90));d.style.transform=`translateX(${v}px)`;trig=v>=70}};
   d.ontouchend=d.ontouchcancel=()=>{stop();d.style.transform='';if(trig){setReply(m);TXT.focus()}if(sw||lp)flag()};
   d.oncontextmenu=e=>e.preventDefault();
-  d.onclick=e=>{if(swiped||e.target.closest('audio,button,video'))return;act(m)};
+  d.onclick=e=>{if(swiped||e.target.closest('audio,button,video,.vbar'))return;act(m)};
 }
 function body(m){
   if(m.kind==='text')return h('p',{dir:'auto'},m.body);
   if(m.kind==='file')return h('div',{class:'fil',onclick:async e=>{if(swiped)return;e.stopPropagation();const r=await sb.storage.from(BK).createSignedUrl(m.file_path,300,{download:m.body||true});if(r.data)window.open(r.data.signedUrl,'_blank');else toast('Download failed')}},h('span',{class:'fic'},ic('file')),h('div',{class:'gr'},h('div',{class:'cut'},m.body||'file'),h('div',{class:'s'},fsz(m.duration))));
-  if(m.kind==='voice'){const e=h('audio',{controls:'',preload:'metadata'});sign(m.file_path).then(u=>u&&(e.src=u));return e}
+  if(m.kind==='voice')return voiceEl(m);
   const v=m.kind==='video',e=v?h('video',{controls:'',playsinline:'',preload:'metadata'}):h('img');
   if(v)sign(m.file_path).then(u=>u&&(e.src=u+'#t=0.1'));
   else{
@@ -309,7 +347,7 @@ function body(m){
 function mkMsg(m,near){
   const mine=m.user_id===me,q=m.reply_to&&msgs.get(m.reply_to);
   const d=h('div',{id:'m'+m.id,class:'msg '+(mine?'me':'them')},
-    !mine&&cur.kind==='group'&&h('b',{class:'nm'},nm(m.user_id)),
+    !mine&&cur.kind==='group'&&h('b',{class:'nm',onclick:e=>{e.stopPropagation();dmWith(m.user_id)}},nm(m.user_id)),
     m.reply_to&&h('div',{class:'qt',dir:'auto'},q?nm(q.user_id)+': '+snip(q):'↩ …'),
     body(m,near),h('div',{id:'rx'+m.id,class:'rxs'}),
     h('div',{class:'meta'},m.edited&&'edited',tm(m.created_at),mine&&h('span',{class:'seen','data-id':m.id})));
@@ -345,7 +383,8 @@ function rset(r,add){const s=rx[r.message_id]||(rx[r.message_id]=new Set()),k=r.
 function drawRx(id){
   const el=document.getElementById('rx'+id);if(!el)return;const g={};
   [...(rx[id]||[])].forEach(k=>{const [u,e]=k.split('|');(g[e]=g[e]||[]).push(u)});
-  el.replaceChildren(...Object.entries(g).map(([e,us])=>h('button',{class:'chip'+(us.includes(me)?' on':''),onclick:()=>react(id,e)},e+' '+us.length)));
+  el.replaceChildren(...Object.entries(g).map(([e,us])=>{const b=h('button',{class:'chip'+(us.includes(me)?' on':'')},e+' '+us.length);
+    press(b,()=>react(id,e),()=>sheet(e+'  '+us.length,us.map(u=>h('div',{class:'row'},av(nm(u),'sm',(prof[u]||{}).avatar_path),h('b',{},u===me?'You':nm(u))))));return b}));
 }
 async function react(id,e){
   const has=(rx[id]||new Set()).has(me+'|'+e),r={message_id:id,user_id:me,emoji:e};rset(r,!has);
@@ -392,13 +431,14 @@ function pickAv(cb){
 let rec,chunks,t0,tick,cancel;
 async function recStart(){
   try{
-    const st=await navigator.mediaDevices.getUserMedia({audio:true}),mt=MediaRecorder.isTypeSupported('audio/webm')?'audio/webm':'audio/mp4';
-    rec=new MediaRecorder(st,{mimeType:mt});chunks=[];cancel=false;
+    const st=await navigator.mediaDevices.getUserMedia({audio:true});
+    const mt=['audio/mp4;codecs=mp4a.40.2','audio/mp4','audio/webm;codecs=opus','audio/webm'].find(t=>MediaRecorder.isTypeSupported(t))||'';
+    rec=mt?new MediaRecorder(st,{mimeType:mt}):new MediaRecorder(st);chunks=[];cancel=false;
     rec.ondataavailable=e=>chunks.push(e.data);
     rec.onstop=async()=>{
       st.getTracks().forEach(t=>t.stop());clearInterval(tick);BAR.hidden=true;COMP.hidden=false;
       const dur=Math.round((Date.now()-t0)/1000);if(cancel||dur<1)return;
-      const p=await up(new Blob(chunks,{type:mt}),mt==='audio/webm'?'webm':'m4a',mt);
+      const base=(rec.mimeType||mt||'audio/webm').split(';')[0],p=await up(new Blob(chunks,{type:base}),base.includes('mp4')?'m4a':'webm',base);
       if(p)ins({kind:'voice',file_path:p,duration:dur});
     };
     rec.start();t0=Date.now();EP.hidden=true;COMP.hidden=true;BAR.hidden=false;TM.textContent='0:00';
@@ -413,7 +453,7 @@ async function showInfo(){
     h('div',{class:'bdy'},h('div',{class:'avb',onclick:()=>ad&&pickAv(async p=>{const {error}=await sb.from('chats').update({avatar_path:p}).eq('id',cur.id);if(error)return toast(error.message);cur.avatar=p;showInfo()})},av(cur.title,'lg',cur.avatar),ad&&h('span',{class:'mu s'},'Change photo')),t,
       ad&&h('button',{class:'big',onclick:async()=>{const v=t.value.trim();if(!v)return;const {error}=await sb.from('chats').update({title:v}).eq('id',cur.id);if(error)return toast(error.message);cur.title=v;toast('Saved')}},'Change name'),
       h('b',{},'Members ('+cm.length+')'),
-      cm.map(x=>h('div',{class:'row'},av(nm(x.user_id),'sm',(prof[x.user_id]||{}).avatar_path),h('div',{class:'gr'},h('b',{},nm(x.user_id)),h('div',{class:'mu s'},x.role==='admin'?'admin':'')),ad&&x.user_id!==me&&ib('✕',()=>rm(x.user_id)))),
+      cm.map(x=>h('div',{class:'row',onclick:()=>x.user_id!==me&&dmWith(x.user_id)},av(nm(x.user_id),'sm',(prof[x.user_id]||{}).avatar_path),h('div',{class:'gr'},h('b',{},nm(x.user_id)),h('div',{class:'mu s'},x.role==='admin'?'admin':'')),ad&&x.user_id!==me&&ib('✕',e=>{e.stopPropagation();rm(x.user_id)}))),
       ad&&h('button',{class:'big',onclick:()=>sheet('Add',others().filter(p=>!cm.some(x=>x.user_id===p.id)).map(p=>[p.name,async()=>{const {error}=await sb.rpc('add_member',{cid:cur.id,uid:p.id});if(error)toast(error.message);showInfo()}]))},'＋ Add member'),
       h('button',{class:'big',onclick:()=>rm(me)},'Leave group'))));
 }
