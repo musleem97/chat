@@ -125,7 +125,7 @@ function handleBack(){
 }
 const back=()=>{handleBack()};
 addEventListener('popstate',()=>{guard=false;if(handleBack())arm();else{toast('Press back again to exit');setTimeout(arm,2500)}});
-let me,prof={},chats=[],cur=null,cm=[],msgs=new Map(),rx={},reply=null,urls={},ch,RB,COMP,BAR,TM,TXT,UPB,EP,SQ=null,lastDay,SPACE,mySpaces=[],editing=null,swiped=0,VW,cache={};
+let me,prof={},chats=[],cur=null,cm=[],msgs=new Map(),rx={},reply=null,urls={},ch,RB,COMP,BAR,TM,TXT,UPB,EP,SQ=null,lastDay,editing=null,swiped=0,VW,cache={};
 const nm=id=>(prof[id]||{}).name||'?';
 const norm=s=>s.normalize('NFKC').trim().toLowerCase().replace(/[\u064A\u0649]/g,'ی').replace(/\u0643/g,'ک').replace(/[\u06D5\u0629]/g,'ه').replace(/[\u064B-\u065F\u0640]/g,'').replace(/\s+/g,' ');
 const mk=async k=>{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(k));return [...new Uint8Array(b)].slice(0,20).map(x=>x.toString(16).padStart(2,'0')).join('')+'@members.example.com'};
@@ -150,23 +150,16 @@ const sheet=(t,items)=>{const o=h('div',{class:'ov',onclick:e=>e.target===o&&clo
 const upBtn=()=>{if(UPB)UPB.innerHTML=(TXT.value.trim()||editing)?IC.send:IC.mic};
 const out=async()=>{await sb.auth.signOut();location.reload()};
 
-async function loadProfiles(){const {data}=await sb.rpc('space_people',{sid:SPACE});prof={};(data||[]).forEach(p=>prof[p.id]=p)}
-const spName=()=>{const x=mySpaces.find(y=>y.id===SPACE);return mySpaces.length>1&&x?x.name:'game center'};
-const switchSpace=id=>{try{localStorage.setItem('sp',id)}catch(x){}location.reload()};
-async function loadChats(){const {data,error}=await sb.rpc('my_chats',{sid:SPACE});if(error)return toast(error.message);chats=data||[];if(chats.some(c=>c.peer&&!prof[c.peer]))await loadProfiles()}
+async function loadProfiles(){const {data}=await sb.from('profiles').select('id,username,name,avatar_path,is_admin,banned');prof={};(data||[]).forEach(p=>prof[p.id]=p)}
+async function loadChats(){const {data,error}=await sb.rpc('my_chats');if(error)return toast(error.message);chats=data||[];if(chats.some(c=>c.peer&&!prof[c.peer]))await loadProfiles()}
 async function loadCM(){if(!cur)return;const {data}=await sb.from('chat_members').select('user_id,role,last_read_at').eq('chat_id',cur.id);cm=data||[];if(cm.some(x=>!prof[x.user_id]))await loadProfiles();seen()}
 
 async function boot(){
   const {data:{session}}=await sb.auth.getSession();
   if(!session)return authScreen();
-  me=session.user.id;
-  const r=await sb.rpc('my_spaces');mySpaces=r.data||[];
-  if(!mySpaces.length)return authScreen();
-  try{SPACE=localStorage.getItem('sp')}catch(x){}
-  if(!mySpaces.some(x=>x.id===SPACE))SPACE=mySpaces[0].id;
-  try{localStorage.setItem('sp',SPACE)}catch(x){}
-  await loadProfiles();
-  if(!prof[me])return authScreen();
+  me=session.user.id;await loadProfiles();
+  const p=prof[me];if(!p)return authScreen();
+  if(p.banned)return go(h('div',{class:'box'},h('p',{},'Your account has been suspended.'),h('button',{class:'big',onclick:out},'Log out')));
   listen();home();
 }
 
@@ -191,16 +184,8 @@ function authScreen(){
         if(r.error)return e.textContent=r.error.message;
         if(!r.data.session)return e.textContent='Turn off "Confirm email" in Supabase';
       }
-      let j=await sb.rpc('join_chat',{code,uname:key,display_name:name});
-      if(j.error&&/wrong/.test(j.error.message)){
-        const ms=await sb.rpc('my_spaces');
-        if((ms.data||[]).some(x=>x.is_admin)&&confirm('This code2 does not exist yet.\nCreate a NEW space with this code2?')){
-          const sn=(prompt('Name for the new space:','New space')||'').trim();
-          if(sn)j=await sb.rpc('create_space',{sname:sn,scode:code});
-        }
-      }
-      if(j.error){await sb.auth.signOut();const m=j.error.message;return e.textContent=/wrong/.test(m)?'Wrong code2':/banned/.test(m)?'You are suspended in this space':/short/.test(m)?'code2 must be at least 4 characters':m}
-      try{localStorage.setItem('sp',j.data)}catch(x){}
+      const j=await sb.rpc('join_chat',{code,uname:key,display_name:name});
+      if(j.error){await sb.auth.signOut();return e.textContent=/wrong/.test(j.error.message)?'Wrong code2':j.error.message}
       boot();
     }finally{bt.disabled=false}
   };
@@ -231,7 +216,7 @@ async function home(){
 function drawHd(){
   const hd=$('#hd');if(!hd)return;
   if(SQ!==null){if($('#sq'))return;hd.replaceChildren(ib('←',()=>{SQ=null;drawHd();renderList()}),h('input',{id:'sq',class:'sin',placeholder:'Search',autocomplete:'off',value:SQ,oninput:e=>{SQ=e.target.value;renderList()}}));return}
-  hd.replaceChildren(h('button',{class:'hav',onclick:profile},av(prof[me].name,'sm',prof[me].avatar_path)),h('b',{},spName()),h('span',{class:'sp'}),
+  hd.replaceChildren(h('button',{class:'hav',onclick:profile},av(prof[me].name,'sm',prof[me].avatar_path)),h('b',{},'game center'),h('span',{class:'sp'}),
     sv('search',()=>{SQ='';drawHd();renderList();setTimeout(()=>{const i=$('#sq');i&&i.focus()},50)}),prof[me].is_admin&&ib('👑',admin));
 }
 const prev=c=>c.last_kind==='voice'?'🎤 Voice':c.last_kind==='image'?'📷 Photo':c.last_kind==='video'?'🎬 Video':c.last_kind==='file'?'📎 File':c.last_body||'';
@@ -258,19 +243,19 @@ function renderList(){
     press(r,()=>openChat(c),()=>chatMenu(c));return r});
   if(q){
     const ppl=others().filter(p=>p.name.toLowerCase().includes(q)&&!chats.some(c=>c.kind==='dm'&&c.peer===p.id));
-    if(ppl.length){rows.push(h('div',{class:'mu s pad2'},'People'));ppl.forEach(p=>rows.push(h('div',{class:'row',onclick:async()=>{const {data,error}=await sb.rpc('open_dm',{sid:SPACE,peer:p.id});if(error)return toast(error.message);openId(data)}},av(p.name,'',p.avatar_path),h('div',{class:'gr'},h('b',{},p.name)))))}
+    if(ppl.length){rows.push(h('div',{class:'mu s pad2'},'People'));ppl.forEach(p=>rows.push(h('div',{class:'row',onclick:async()=>{const {data,error}=await sb.rpc('open_dm',{peer:p.id});if(error)return toast(error.message);openId(data)}},av(p.name,'',p.avatar_path),h('div',{class:'gr'},h('b',{},p.name)))))}
     if(!rows.length)rows.push(h('p',{class:'mu pad'},'No results'))
   }else if(!rows.length)rows.push(h('p',{class:'mu pad'},'No chats yet. Tap the pencil to start one.'));
   l.replaceChildren(...rows);
 }
 const openId=async(id,rep)=>{await loadChats();const c=chats.find(x=>x.chat_id===id);c&&openChat(c,rep)};
 
-function newDM(){sheet('Private chat with…',others().map(p=>[p.name,async()=>{const {data,error}=await sb.rpc('open_dm',{sid:SPACE,peer:p.id});if(error)return toast(error.message);openId(data)}]))}
+function newDM(){sheet('Private chat with…',others().map(p=>[p.name,async()=>{const {data,error}=await sb.rpc('open_dm',{peer:p.id});if(error)return toast(error.message);openId(data)}]))}
 function showNewGroup(){
   const sel=new Set(),t=h('input',{placeholder:'Group name',maxlength:60});
   go(h('div',{class:'pg'},h('header',{},ib('←',back),h('b',{},'New group')),
     h('div',{class:'bdy'},t,others().map(p=>h('label',{class:'row'},av(p.name,'sm',p.avatar_path),h('div',{class:'gr'},h('b',{},p.name)),h('input',{type:'checkbox',onchange:e=>e.target.checked?sel.add(p.id):sel.delete(p.id)}))),
-      h('button',{class:'big',onclick:async()=>{if(!t.value.trim())return toast('Enter a name');const {data,error}=await sb.rpc('create_group',{sid:SPACE,gtitle:t.value.trim(),members:[...sel]});if(error)return toast(error.message);openId(data,true)}},'Create'))));
+      h('button',{class:'big',onclick:async()=>{if(!t.value.trim())return toast('Enter a name');const {data,error}=await sb.rpc('create_group',{gtitle:t.value.trim(),members:[...sel]});if(error)return toast(error.message);openId(data,true)}},'Create'))));
 }
 
 async function showChat(c){
@@ -438,31 +423,26 @@ async function rm(u){
 }
 
 function showProfile(){
-  const n=h('input',{value:prof[me].name,maxlength:30}),pw=h('input',{type:'password',placeholder:'New code (at least 6 characters)',autocomplete:'new-password'}),sp=h('input',{type:'password',placeholder:'code2 of another space',autocomplete:'off'});
+  const n=h('input',{value:prof[me].name,maxlength:30}),pw=h('input',{type:'password',placeholder:'New code (at least 6 characters)',autocomplete:'new-password'});
   go(h('div',{class:'pg'},h('header',{},ib('←',back),h('b',{},'My account')),
     h('div',{class:'bdy'},
       h('div',{class:'avb',onclick:()=>pickAv(async p=>{const {error}=await sb.from('profiles').update({avatar_path:p}).eq('id',me);if(error)return toast(error.message);prof[me].avatar_path=p;showProfile()})},av(prof[me].name,'lg',prof[me].avatar_path),h('span',{class:'mu s'},'Change photo')),
       n,h('p',{class:'mu s'},'Note: you always log in with your first name.'),
       h('button',{class:'big',onclick:async()=>{const v=n.value.trim();if(!v)return;const {error}=await sb.from('profiles').update({name:v}).eq('id',me);if(error)return toast(error.message);prof[me].name=v;toast('Saved')}},'Change name'),
       pw,h('button',{class:'big',onclick:async()=>{if(pw.value.length<6)return toast('code must be at least 6 characters');const {error}=await sb.auth.updateUser({password:pw.value});if(error)return toast(error.message);pw.value='';toast('Code changed')}},'Change code'),
-      h('b',{},'Spaces'),
-      mySpaces.map(x=>h('div',{class:'row',onclick:()=>x.id!==SPACE&&switchSpace(x.id)},h('div',{class:'gr'},h('b',{},x.name)),x.id===SPACE?h('span',{class:'mu s'},'current'):null)),
-      sp,h('button',{class:'big',onclick:async()=>{const c=sp.value.trim();if(!c)return;const {data,error}=await sb.rpc('join_chat',{code:c,uname:prof[me].username,display_name:prof[me].name});if(error)return toast(/wrong/.test(error.message)?'Wrong code2':/banned/.test(error.message)?'You are suspended in this space':error.message);switchSpace(data)}},'Join another space'),
       h('button',{class:'big',onclick:out},'Log out'))));
 }
 async function showAdmin(){
-  await loadProfiles();const cp=h('input',{type:'password',placeholder:'New code2',autocomplete:'off'}),sn=h('input',{placeholder:'New space name',maxlength:40}),sc=h('input',{type:'password',placeholder:'code2 for the new space',autocomplete:'off'});
+  await loadProfiles();const cp=h('input',{type:'password',placeholder:'New code2',autocomplete:'off'});
   go(h('div',{class:'pg'},h('header',{},ib('←',back),h('b',{},'Admin')),
     h('div',{class:'bdy'},h('b',{},'Shared code (code2)'),cp,
-      h('button',{class:'big',onclick:async()=>{const v=cp.value.trim();if(v.length<4)return toast('At least 4 characters');const {error}=await sb.rpc('set_code',{sid:SPACE,newcode:v});if(error)return toast(error.message);cp.value='';toast('code2 changed')}},'Change'),
-      h('b',{},'Create a new space'),sn,sc,
-      h('button',{class:'big',onclick:async()=>{const a=sn.value.trim(),b=sc.value.trim();if(!a||b.length<4)return toast('Enter a name and a code2 (at least 4 characters)');const {data,error}=await sb.rpc('create_space',{sname:a,scode:b});if(error)return toast(/duplicate|unique/i.test(error.message)?'That code2 is already used':error.message);switchSpace(data)}},'Create space'),
+      h('button',{class:'big',onclick:async()=>{const v=cp.value.trim();if(v.length<4)return toast('At least 4 characters');const {error}=await sb.rpc('set_code',{newcode:v});if(error)return toast(error.message);cp.value='';toast('code2 changed')}},'Change'),
       h('b',{},'Members'),
       Object.values(prof).filter(p=>p.id!==me).map(p=>h('div',{class:'row'},av(p.name,'sm',p.avatar_path),
         h('div',{class:'gr'},h('b',{},p.name),h('div',{class:'mu s'},[p.banned&&'suspended',p.is_admin&&'admin'].filter(Boolean).join(' · '))),
         ib(p.banned?'✔️':'🚫',()=>aset(p.id,!p.banned,p.is_admin)),ib(p.is_admin?'⬇':'👑',()=>aset(p.id,p.banned,!p.is_admin)))))));
 }
-async function aset(id,b,a){const {error}=await sb.rpc('admin_set',{sid:SPACE,uid:id,ban:b,adm:a});if(error)return toast(error.message);showAdmin()}
+async function aset(id,b,a){const {error}=await sb.rpc('admin_set',{uid:id,ban:b,adm:a});if(error)return toast(error.message);showAdmin()}
 
 const openChat=(c,rep)=>nav(()=>showChat(c),rep),info=()=>nav(showInfo),newGroup=()=>nav(showNewGroup),profile=()=>nav(showProfile),admin=()=>nav(showAdmin);
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
