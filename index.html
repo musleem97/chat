@@ -83,6 +83,7 @@ header button{color:#fff;font-size:20px;padding:2px 8px}
 .vw2{display:flex;flex-direction:column;gap:2px;min-width:220px}.vbar{touch-action:none}
 .vr{display:flex;gap:6px;justify-content:flex-end}
 .vsb{font-size:12px;height:22px;padding:0 9px;border-radius:11px;background:rgba(127,127,127,.28);color:inherit}
+.seen{cursor:pointer}.seen.all{color:#7fdcff}
 .toast{position:fixed;top:12px;inset-inline:12px;background:#333;color:#fff;padding:10px 14px;border-radius:10px;z-index:9}
 </style>
 </head>
@@ -389,13 +390,21 @@ function addMsg(m,bulk){
 function upd(m){const o=document.getElementById('m'+m.id);if(!o)return;o.replaceWith(mkMsg(m,false));drawRx(m.id);seen()}
 function seen(){
   document.querySelectorAll('.seen').forEach(s=>{const m=msgs.get(+s.dataset.id);if(!m)return;
-    const n=cm.filter(x=>x.user_id!==m.user_id&&new Date(x.last_read_at)>=new Date(m.created_at)).length;
-    s.textContent=n?'✓✓'+(cur&&cur.kind==='group'?' '+n:''):'✓'});
+    const rd=cm.filter(x=>x.user_id!==m.user_id),n=rd.filter(x=>new Date(x.last_read_at)>=new Date(m.created_at)).length,g=cur&&cur.kind==='group';
+    s.textContent=n?'✓✓'+(g?' '+n+'/'+rd.length:''):'✓';s.classList.toggle('all',n>0&&n===rd.length);
+    s.onclick=e=>{e.stopPropagation();if(g)seenBy(m)}});
+}
+function seenBy(m){
+  const rd=cm.filter(x=>x.user_id!==m.user_id),t=new Date(m.created_at);
+  const yes=rd.filter(x=>new Date(x.last_read_at)>=t),no=rd.filter(x=>new Date(x.last_read_at)<t);
+  const row=x=>h('div',{class:'row'},av(nm(x.user_id),'sm',(prof[x.user_id]||{}).avatar_path),h('b',{},nm(x.user_id)));
+  sheet('',[h('div',{class:'mu s pad2'},'✓✓ Seen by '+yes.length),...yes.map(row),h('div',{class:'mu s pad2'},'✓ Not seen yet ('+no.length+')'),...no.map(row)]);
 }
 function act(m){
   const row=h('div',{class:'emo'},['👍','❤️','😂','😮','😢','🙏'].map(x=>h('button',{onclick:e=>{closeOv(e.target.closest('.ov'));react(m.id,x)}},x)));
   const mine=m.user_id===me;
   sheet('',[row,['↩ Reply',()=>{setReply(m);TXT.focus()}],
+    ...(mine&&cur.kind==='group'?[['👁 Seen by…',()=>seenBy(m)]]:[]),
     ...(m.kind==='text'?[['📋 Copy',()=>navigator.clipboard&&navigator.clipboard.writeText(m.body).then(()=>toast('Copied'))]]:[]),
     ...(mine&&m.kind==='text'?[['✏️ Edit',()=>setEdit(m)]]:[]),
     ...((mine||canAdmin())?[['🗑 Delete',()=>del(m)]]:[])]);
@@ -493,8 +502,8 @@ function showProfile(){
   go(h('div',{class:'pg'},h('header',{},ib('←',back),h('b',{},'My account')),
     h('div',{class:'bdy'},
       h('div',{class:'avb',onclick:()=>pickAv(async p=>{const {error}=await sb.from('profiles').update({avatar_path:p}).eq('id',me);if(error)return toast(error.message);prof[me].avatar_path=p;showProfile()})},av(prof[me].name,'lg',prof[me].avatar_path),h('span',{class:'mu s'},'Change photo')),
-      n,h('p',{class:'mu s'},'Note: you always log in with your first name.'),
-      h('button',{class:'big',onclick:async()=>{const v=n.value.trim();if(!v)return;const {error}=await sb.from('profiles').update({name:v}).eq('id',me);if(error)return toast(error.message);prof[me].name=v;toast('Saved')}},'Change name'),
+      n,h('p',{class:'mu s'},'You log in with this name.'),
+      h('button',{class:'big',onclick:async()=>{const v=n.value.trim().replace(/\s+/g,' '),k=norm2(v);if([...k].length<2)return toast('Name must be at least 2 characters');const {error}=await sb.rpc('change_name',{newname:v,newkey:k,newemail:await mk(k)});if(error)return toast(/duplicate|unique/i.test(error.message)?'This name is already taken':error.message);prof[me].name=v;prof[me].username=k;LS.set('prof',prof);toast('Saved. Log in with the new name from now on')}},'Change name'),
       pw,h('button',{class:'big',onclick:async()=>{if(pw.value.length<6)return toast('code must be at least 6 characters');const {error}=await sb.auth.updateUser({password:pw.value});if(error)return toast(error.message);pw.value='';toast('Code changed')}},'Change code'),
       h('button',{class:'big',onclick:out},'Log out'))));
 }
@@ -506,8 +515,9 @@ async function showAdmin(){
       h('b',{},'Members'),
       Object.values(prof).filter(p=>p.id!==me).map(p=>h('div',{class:'row'},av(p.name,'sm',p.avatar_path),
         h('div',{class:'gr'},h('b',{},p.name),h('div',{class:'mu s'},[p.banned&&'suspended',p.is_admin&&'admin'].filter(Boolean).join(' · '))),
-        ib(p.banned?'✔️':'🚫',()=>aset(p.id,!p.banned,p.is_admin)),ib(p.is_admin?'⬇':'👑',()=>aset(p.id,p.banned,!p.is_admin)),ib('🗑',()=>delUser(p)))))));
+        ib(p.banned?'✔️':'🚫',()=>aset(p.id,!p.banned,p.is_admin)),ib(p.is_admin?'⬇':'👑',()=>aset(p.id,p.banned,!p.is_admin)),ib('🔑',()=>setPw(p)),ib('🗑',()=>delUser(p)))))));
 }
+async function setPw(p){const v=prompt('New code for '+p.name+' (at least 6 characters):');if(v===null)return;const n=normPw(v);if(n.length<6)return toast('At least 6 characters');const {error}=await sb.rpc('admin_set_password',{uid:p.id,newpass:n});if(error)return toast(error.message);toast('Code changed for '+p.name)}
 async function delUser(p){if(!confirm('Delete '+p.name+' permanently?\nTheir account and all their messages will be removed.'))return;const {error}=await sb.rpc('admin_delete_user',{uid:p.id});if(error)return toast(error.message);toast('Account deleted');delete prof[p.id];showAdmin()}
 async function aset(id,b,a){const {error}=await sb.rpc('admin_set',{uid:id,ban:b,adm:a});if(error)return toast(error.message);showAdmin()}
 
