@@ -80,6 +80,9 @@ header button{color:#fff;font-size:20px;padding:2px 8px}
 .vpb{width:38px;height:38px;border-radius:50%;background:var(--me);color:#fff;font-size:13px;flex:none}.me .vpb{background:#fff;color:var(--me)}
 .vbar{--p:0%;flex:1;height:20px;cursor:pointer;background:linear-gradient(currentColor,currentColor) 0 50%/var(--p) 4px no-repeat,linear-gradient(rgba(127,127,127,.4),rgba(127,127,127,.4)) 0 50%/100% 4px no-repeat}
 .vt{min-width:34px;text-align:end}
+.vw2{display:flex;flex-direction:column;gap:2px;min-width:220px}.vbar{touch-action:none}
+.vr{display:flex;gap:6px;justify-content:flex-end}
+.vsb{font-size:12px;height:22px;padding:0 9px;border-radius:11px;background:rgba(127,127,127,.28);color:inherit}
 .toast{position:fixed;top:12px;inset-inline:12px;background:#333;color:#fff;padding:10px 14px;border-radius:10px;z-index:9}
 </style>
 </head>
@@ -144,26 +147,36 @@ const got=(p,u)=>{if(!u)delete urls[p];else{urlS[p]={u,exp:Date.now()+82800000};
 const sign=p=>urls[p]||(urls[p]=fresh(p)?Promise.resolve(urlS[p].u):sb.storage.from(BK).createSignedUrl(p,86400).then(r=>got(p,r.data&&r.data.signedUrl)));
 function presign(ms){const ps=[...new Set(ms.filter(m=>m.file_path&&!urls[m.file_path]&&!fresh(m.file_path)).map(m=>m.file_path))];if(!ps.length)return;const bp=sb.storage.from(BK).createSignedUrls(ps,86400);ps.forEach(p=>urls[p]=bp.then(r=>{const x=r.data&&r.data.find(d=>d.path===p);return got(p,x&&x.signedUrl)}))}
 const mmss=t=>{t=Math.max(0,Math.round(t||0));return Math.floor(t/60)+':'+String(t%60).padStart(2,'0')};
-let PA=null;
+let PA=null,RATE=1;
 function voiceEl(m){
   const url=sign(m.file_path);let a=null;
   const btn=h('button',{class:'vpb'},'▶'),bar=h('div',{class:'vbar'}),tx=h('span',{class:'vt s'},mmss(m.duration));
+  const sp=h('button',{class:'vsb'},RATE+'×'),b1=h('button',{class:'vsb'},'−10'),b2=h('button',{class:'vsb'},'+10');
   const total=()=>m.duration||(a&&isFinite(a.duration)?a.duration:0)||1;
-  btn.onclick=async e=>{
-    e.stopPropagation();
-    if(!a){
-      a=new Audio();a.preload='auto';
-      a.onplay=()=>{btn.textContent='❚❚'};a.onpause=()=>{btn.textContent='▶'};
-      a.onended=()=>{bar.style.setProperty('--p','0%');tx.textContent=mmss(m.duration);if(PA===a)PA=null};
-      a.ontimeupdate=()=>{bar.style.setProperty('--p',Math.min(100,a.currentTime/total()*100)+'%');tx.textContent=mmss(a.currentTime)};
-      a.onerror=()=>toast('This voice cannot be played on this device');
-      const u=await url;if(!u){a=null;return toast('Could not load the voice')}a.src=u;
-    }
-    if(a.paused){if(PA&&PA!==a)PA.pause();PA=a;try{await a.play()}catch(x){toast('Cannot play this voice on this device')}}
-    else a.pause();
+  const seek=t=>{if(a)a.currentTime=Math.max(0,Math.min(total(),t))};
+  const draw=()=>{bar.style.setProperty('--p',Math.min(100,(a?a.currentTime:0)/total()*100)+'%');tx.textContent=a&&(a.currentTime>0||!a.paused)?mmss(a.currentTime):mmss(m.duration)};
+  const make=async()=>{
+    a=new Audio();a.preload='auto';a.playbackRate=RATE;
+    a.onplay=()=>{btn.textContent='❚❚'};a.onpause=()=>{btn.textContent='▶'};
+    a.onended=()=>{a.currentTime=0;if(PA===a)PA=null;draw()};
+    a.ontimeupdate=draw;
+    a.onerror=()=>toast('This voice cannot be played on this device');
+    const u=await url;if(!u){a=null;toast('Could not load the voice');return false}a.src=u;return true;
   };
-  bar.onclick=e=>{e.stopPropagation();if(!a)return;const r=bar.getBoundingClientRect();a.currentTime=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*total()};
-  return h('div',{class:'vp'},btn,bar,tx);
+  btn.onclick=async e=>{e.stopPropagation();
+    if(!a&&!await make())return;
+    if(a.paused){if(PA&&PA!==a)PA.pause();PA=a;a.playbackRate=RATE;try{await a.play()}catch(x){toast('Cannot play this voice on this device')}}
+    else a.pause()};
+  sp.onclick=e=>{e.stopPropagation();RATE=RATE===1?1.5:RATE===1.5?2:1;sp.textContent=RATE+'×';if(a)a.playbackRate=RATE};
+  b1.onclick=e=>{e.stopPropagation();seek((a?a.currentTime:0)-10);draw()};
+  b2.onclick=e=>{e.stopPropagation();seek((a?a.currentTime:0)+10);draw()};
+  let drag=false;const at=e=>{const r=bar.getBoundingClientRect();seek(Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*total());draw()};
+  bar.onpointerdown=e=>{e.stopPropagation();if(!a)return;drag=true;bar.setPointerCapture(e.pointerId);at(e)};
+  bar.onpointermove=e=>{if(drag)at(e)};
+  bar.onpointerup=bar.onpointercancel=()=>{drag=false};
+  bar.onclick=e=>e.stopPropagation();
+  [bar,btn,sp,b1,b2].forEach(x=>{x.ontouchstart=x.ontouchmove=x.ontouchend=x.ontouchcancel=e=>e.stopPropagation()});
+  return h('div',{class:'vw2'},h('div',{class:'vp'},btn,bar,tx),h('div',{class:'vr'},b1,sp,b2));
 }
 const markRead=()=>cur&&sb.rpc('mark_read',{cid:cur.id}).then(()=>{});
 const grow=t=>{t.style.height='auto';t.style.height=Math.min(t.scrollHeight,120)+'px'};
@@ -196,24 +209,37 @@ async function boot(){
   listen();home();
 }
 
+const ZW=/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g;
+const dig=t=>t.replace(/[\u0660-\u0669]/g,c=>c.charCodeAt(0)-0x660).replace(/[\u06F0-\u06F9]/g,c=>c.charCodeAt(0)-0x6F0);
+const toD=(t,b)=>t.replace(/[0-9]/g,c=>String.fromCharCode(b+Number(c)));
+const norm2=t=>dig(norm(t.replace(ZW,'')));
+const normPw=t=>dig(t.normalize('NFKC').replace(ZW,'')).trim();
+async function tryLogin(name,pw){
+  const keys=[...new Set([norm2(name),norm(name)])],n=normPw(pw),pws=[...new Set([pw,n,toD(n,0x660),toD(n,0x6F0)])];
+  let err=null;
+  for(const k of keys){const email=await mk(k);for(const q of pws){const r=await sb.auth.signInWithPassword({email,password:q});if(!r.error)return {r,key:k};err=r.error;if(!/invalid/i.test(r.error.message))return {err}}}
+  return {err};
+}
 function authScreen(){
   let su=false;
   const f={n:h('input',{placeholder:'name',maxlength:30,autocomplete:'username'}),p:h('input',{type:'password',placeholder:'code',autocomplete:'current-password'}),c:h('input',{type:'password',placeholder:'code2',autocomplete:'off'})};
   const e=h('div',{class:'err'}),sw=h('button',{class:'lnk'}),bt=h('button',{class:'big'});
+  const eye=h('button',{class:'lnk',onclick:()=>{const t=f.p.type==='password'?'text':'password';f.p.type=f.c.type=t;eye.textContent=t==='text'?'Hide codes':'Show codes'}},'Show codes');
   const draw=()=>{bt.textContent=su?'Create account':'Login';sw.textContent=su?'I have an account':'New account';e.textContent=''};
   sw.onclick=()=>{su=!su;draw()};
   bt.onclick=async()=>{
-    const name=f.n.value.trim().replace(/\s+/g,' '),key=norm(name),pw=f.p.value,code=f.c.value.trim();e.textContent='';
+    const name=f.n.value.trim().replace(/\s+/g,' '),pw=f.p.value,code=f.c.value.trim();e.textContent='';
+    let key=norm2(name);
     if([...key].length<2)return e.textContent='Name must be at least 2 characters';
-    if(pw.length<6)return e.textContent='code must be at least 6 characters';
+    if(normPw(pw).length<6)return e.textContent='code must be at least 6 characters';
     if(!code)return e.textContent='Enter code2';
     bt.disabled=true;
     try{
-      const email=await mk(key);let r;
-      if(!su){r=await sb.auth.signInWithPassword({email,password:pw});if(r.error)return e.textContent='Wrong name or code'}
+      let r;
+      if(!su){const t=await tryLogin(name,pw);if(t.err)return e.textContent=/invalid/i.test(t.err.message)?'Wrong name or code. Check the keyboard language (letters and digits).':t.err.message;r=t.r;key=t.key}
       else{
-        r=await sb.auth.signUp({email,password:pw});
-        if(r.error&&/regist|exist/i.test(r.error.message)){r=await sb.auth.signInWithPassword({email,password:pw});if(r.error)return e.textContent='This name is already taken'}
+        r=await sb.auth.signUp({email:await mk(key),password:normPw(pw)});
+        if(r.error&&/regist|exist/i.test(r.error.message)){const t=await tryLogin(name,pw);if(t.err)return e.textContent='This name is already taken';r=t.r;key=t.key}
         if(r.error)return e.textContent=r.error.message;
         if(!r.data.session)return e.textContent='Turn off "Confirm email" in Supabase';
       }
@@ -222,7 +248,7 @@ function authScreen(){
       boot();
     }finally{bt.disabled=false}
   };
-  go(h('div',{class:'box'},h('h1',{},'game center'),f.n,f.p,f.c,e,bt,sw));draw();
+  go(h('div',{class:'box'},h('h1',{},'game center'),f.n,f.p,f.c,eye,e,bt,sw));draw();
 }
 
 let lt;const later=()=>{clearTimeout(lt);lt=setTimeout(async()=>{await loadChats();if(!cur)renderList()},300)};
@@ -480,8 +506,9 @@ async function showAdmin(){
       h('b',{},'Members'),
       Object.values(prof).filter(p=>p.id!==me).map(p=>h('div',{class:'row'},av(p.name,'sm',p.avatar_path),
         h('div',{class:'gr'},h('b',{},p.name),h('div',{class:'mu s'},[p.banned&&'suspended',p.is_admin&&'admin'].filter(Boolean).join(' · '))),
-        ib(p.banned?'✔️':'🚫',()=>aset(p.id,!p.banned,p.is_admin)),ib(p.is_admin?'⬇':'👑',()=>aset(p.id,p.banned,!p.is_admin)))))));
+        ib(p.banned?'✔️':'🚫',()=>aset(p.id,!p.banned,p.is_admin)),ib(p.is_admin?'⬇':'👑',()=>aset(p.id,p.banned,!p.is_admin)),ib('🗑',()=>delUser(p)))))));
 }
+async function delUser(p){if(!confirm('Delete '+p.name+' permanently?\nTheir account and all their messages will be removed.'))return;const {error}=await sb.rpc('admin_delete_user',{uid:p.id});if(error)return toast(error.message);toast('Account deleted');delete prof[p.id];showAdmin()}
 async function aset(id,b,a){const {error}=await sb.rpc('admin_set',{uid:id,ban:b,adm:a});if(error)return toast(error.message);showAdmin()}
 
 const openChat=(c,rep)=>nav(()=>showChat(c),rep),info=()=>nav(showInfo),newGroup=()=>nav(showNewGroup),profile=()=>nav(showProfile),admin=()=>nav(showAdmin);
