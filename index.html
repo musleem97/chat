@@ -126,6 +126,8 @@ header{background:var(--hd);box-shadow:0 1px 4px rgba(0,0,0,.25)}
 input:focus{border-color:var(--ac);box-shadow:0 0 0 3px rgba(51,144,236,.2)}
 .rb{border-inline-start-color:var(--ac)}.schb,.pinb b{color:var(--ac)}.et button.on{border-bottom-color:var(--ac)}
 .vw2 .vbar{color:inherit}
+.cp .pill textarea{padding:12px 14px 12px 4px}
+.cp .cbtn.emo{background:var(--pn);color:var(--mu);box-shadow:0 2px 10px rgba(15,30,70,.14)}.cp .cbtn.emo svg{width:26px;height:26px;stroke-width:1.8}
 </style>
 </head>
 <body>
@@ -161,9 +163,10 @@ const ic=n=>{const s=document.createElement('span');s.className='sv';s.innerHTML
 const sv=(n,f,c='')=>{const b=h('button',{class:'sv '+c,onclick:f});b.innerHTML=IC[n];return b};
 const fsz=b=>!b?'':b>1048576?(b/1048576).toFixed(1)+' MB':Math.max(1,Math.round(b/1024))+' KB';
 const toast=m=>{const t=h('div',{class:'toast'},m);document.body.append(t);setTimeout(()=>t.remove(),3500)};
-let stack=[],ovs=[],guard=true;
-if(!(history.state&&history.state.g===1)){history.replaceState({g:0},'');history.pushState({g:1},'')}
-const arm=()=>{if(!guard){history.pushState({g:1},'');guard=true}};
+let stack=[],ovs=[],guardOn=false;
+if(history.state&&history.state.g===1)guardOn=true;else history.replaceState({g:0},'');
+const arm=()=>{if(!guardOn&&history.state&&history.state.g===0){history.pushState({g:1},'');guardOn=true}};
+addEventListener('pointerdown',arm,{capture:true});
 const nav=(fn,rep)=>{arm();if(rep&&stack.length)stack[stack.length-1]=fn;else stack.push(fn);fn()};
 const closeOv=o=>{o.remove();ovs=ovs.filter(x=>x!==o)};
 const addOv=o=>{arm();ovs.push(o);document.body.append(o)};
@@ -174,7 +177,11 @@ function handleBack(){
   return false;
 }
 const back=()=>{handleBack()};
-addEventListener('popstate',()=>{guard=false;if(handleBack())arm();else{toast('بۆ دەرچوون دووبارە گەڕانەوە دابگرە');setTimeout(arm,2500)}});
+addEventListener('popstate',e=>{
+  if(e.state&&e.state.g===1){guardOn=true;return}
+  guardOn=false;
+  if(handleBack())history.go(1);else toast('بۆ دەرچوون دووبارە گەڕانەوە دابگرە');
+});
 let me,prof={},chats=[],cur=null,cm=[],msgs=new Map(),rx={},reply=null,urls={},ch,RB,COMP,BAR,TM,TXT,UPB,EP,SQ=null,lastDay,PINS=[],pinIdx=0,PB,SB,SCH=[],editing=null,swiped=0,VW,cache={};
 const nm=id=>(prof[id]||{}).name||'?';
 const norm=s=>s.normalize('NFKC').trim().toLowerCase().replace(/[\u064A\u0649]/g,'ی').replace(/\u0643/g,'ک').replace(/[\u06D5\u0629]/g,'ه').replace(/[\u064B-\u065F\u0640]/g,'').replace(/\s+/g,' ');
@@ -375,7 +382,7 @@ async function showChat(c){
     txt.value='';grow(txt);upBtn();ins({kind:'text',body:t})};
   UPB=sv('mic',null,'cbtn main');press(UPB,()=>{if(txt.value.trim()||editing)sendT();else recStart()},()=>{const t=txt.value.trim();if(t&&!editing)schedDialog(t)});
   RB=h('div',{class:'rb',hidden:''});PINS=[];SCH=[];pinIdx=0;PB=h('div',{class:'pinb',hidden:'',onclick:()=>{if(!PINS.length)return;jumpTo(PINS[Math.min(pinIdx,PINS.length-1)]);pinIdx=(pinIdx+1)%PINS.length;drawPin()}});SB=h('div',{class:'schb',hidden:'',onclick:()=>schedList()});TM=h('span',{class:'tm'},'0:00');
-  EP=emojiPanel();COMP=h('div',{class:'cp'},h('div',{class:'pill'},sv('smile',()=>toggleEmoji(),'cbtn'),txt,sv('clip',()=>attach(),'cbtn')),UPB);
+  EP=emojiPanel();COMP=h('div',{class:'cp'},UPB,h('div',{class:'pill'},txt,sv('clip',()=>attach(),'cbtn')),sv('smile',()=>toggleEmoji(),'cbtn emo'));
   BAR=h('div',{class:'cp',hidden:''},ib('🗑',()=>{cancel=true;rec.stop()}),TM,sv('send',()=>rec.stop(),'cbtn main'));
   go(h('div',{class:'pg chat'},h('header',{},ib('→',back),h('div',{class:'hdt',onclick:()=>info()},av(cur.title,'sm',cur.avatar),h('b',{},cur.title))),PB,h('div',{id:'ml',class:'bdy ml'}),RB,SB,COMP,BAR,EP));
   const id=cur.id,cached=cache[id]||LS.get('m_'+id);if(cached)paint(cached);
